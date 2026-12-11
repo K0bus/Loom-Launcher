@@ -3,7 +3,7 @@ name = "loom-launcher"
 version = "0.1.0"
 description = "Universal Gaming Launcher with modern Vue 3 UI and Tauri v2"
 authors = ["K0bus"]
-license = "MIT"
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]

@@ -1,7 +1,7 @@
 {
   "name": "loom-launcher",
   "private": true,
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
