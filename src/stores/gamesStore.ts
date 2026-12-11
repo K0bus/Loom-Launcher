@@ -1,7 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { Game, GameFilter, RunnerType, GameConfig, Achievement } from '@/models/game'
-import { mapIGDBGameToLoomGame } from '@/models/igdb'
+import {
+  mapIGDBGameToLoomGame,
+  getIGDBCoverUrl,
+  getIGDBArtworkUrl,
+  getIGDBScreenshotUrl
+} from '@/models/igdb'
 import { MOCK_IGDB_CATALOG, igdbService } from '@/services/igdbService'
 import { steamService } from '@/services/steamService'
 import { achievementService } from '@/services/achievementService'
@@ -32,6 +37,10 @@ export const useGamesStore = defineStore('games', () => {
       ? new Date(igdbMatch.first_release_date * 1000).getFullYear()
       : game.releaseYear
 
+    // Le scan Steam local ne connaît pas le nom des jeux non installés ("Steam App 123")
+    if (igdbMatch.name && /^Steam App \d+$/i.test(game.title)) {
+      game.title = igdbMatch.name
+    }
     if (devCompany) game.developer = devCompany
     if (pubCompany) game.publisher = pubCompany
     if (year) game.releaseYear = year
@@ -51,14 +60,23 @@ export const useGamesStore = defineStore('games', () => {
       game.gameModes = igdbMatch.game_modes.map((m: any) => m.name)
     }
     if (igdbMatch.screenshots && igdbMatch.screenshots.length > 0) {
-      game.screenshots = igdbMatch.screenshots.map((s: any) => s.url)
+      const shots = igdbMatch.screenshots
+        .map((s: any) => s.url || getIGDBScreenshotUrl(s.image_id, 'screenshot_huge'))
+        .filter(Boolean)
+      if (shots.length > 0) game.screenshots = shots
     }
-    if (igdbMatch.artworks && igdbMatch.artworks.length > 0 && igdbMatch.artworks[0].url) {
-      game.bannerUrl = igdbMatch.artworks[0].url
-    }
-    if (igdbMatch.cover?.url) {
-      game.coverUrl = igdbMatch.cover.url
-    }
+    const art0 = igdbMatch.artworks?.[0]
+    const bannerSrc =
+      art0?.url ||
+      (art0?.image_id ? getIGDBArtworkUrl(art0.image_id, '1080p') : '') ||
+      (igdbMatch.screenshots?.[0]?.image_id
+        ? getIGDBScreenshotUrl(igdbMatch.screenshots[0].image_id, '1080p')
+        : '')
+    if (bannerSrc) game.bannerUrl = bannerSrc
+    const coverSrc =
+      igdbMatch.cover?.url ||
+      (igdbMatch.cover?.image_id ? getIGDBCoverUrl(igdbMatch.cover.image_id, 'cover_big') : '')
+    if (coverSrc) game.coverUrl = coverSrc
     game.igdbId = igdbMatch.id
   }
 
@@ -597,6 +615,91 @@ export const useGamesStore = defineStore('games', () => {
     return game
   }
 
+  const STORAGE_KEY_STEAM_IGDB = 'loom_igdb_steam_cache'
+  const isEnrichingSteam = ref(false)
+
+  function loadSteamIgdbCache(): Record<string, any> {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY_STEAM_IGDB) || '{}') || {}
+    } catch {
+      return {}
+    }
+  }
+
+  function needsIgdbEnrichment(g: Game): boolean {
+    return (
+      g.platform === 'steam' &&
+      (!g.igdbId || g.developer === 'Valve / Steam Partner' || g.publisher === 'Steam')
+    )
+  }
+
+  /**
+   * Enrichit les jeux Steam (surtout non installés, sans métadonnées locales) via IGDB :
+   * 1) résolution exacte par AppID Steam (external_games), 2) repli par titre exact.
+   * Les résultats sont mis en cache pour survivre aux rescans.
+   */
+  async function enrichSteamGamesWithIGDB(): Promise<void> {
+    if (isEnrichingSteam.value) return
+    isEnrichingSteam.value = true
+    try {
+      const cache = loadSteamIgdbCache()
+      let changed = false
+
+      // Réapplique le cache (les rescans recréent les jeux sans métadonnées)
+      for (const g of games.value.filter(needsIgdbEnrichment)) {
+        const hit = cache[g.id.replace('steam-', '')]
+        if (hit) {
+          applyIGDBMatch(g, hit)
+          changed = true
+        }
+      }
+
+      const pending = games.value.filter(needsIgdbEnrichment)
+      if (pending.length > 0) {
+        const byAppId = await igdbService.getGamesBySteamAppIds(
+          pending.map((g) => g.id.replace('steam-', ''))
+        )
+        for (const g of pending) {
+          const appid = g.id.replace('steam-', '')
+          const match = byAppId.get(appid)
+          if (match) {
+            applyIGDBMatch(g, match)
+            cache[appid] = match
+            changed = true
+          }
+        }
+
+        // Repli : recherche IGDB par titre exact (jeux sans lien Steam dans IGDB)
+        if (igdbService.getCredentials().hasToken) {
+          for (const g of pending.filter(needsIgdbEnrichment)) {
+            try {
+              const results = await igdbService.searchGames(g.title, 5)
+              const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '')
+              const exact = results.find((r) => norm(r.name) === norm(g.title))
+              if (exact) {
+                applyIGDBMatch(g, exact)
+                cache[g.id.replace('steam-', '')] = exact
+                changed = true
+              }
+            } catch {}
+            await new Promise((r) => setTimeout(r, 300))
+          }
+        }
+      }
+
+      if (changed) {
+        try {
+          localStorage.setItem(STORAGE_KEY_STEAM_IGDB, JSON.stringify(cache))
+        } catch (e) {
+          console.warn('[gamesStore] IGDB Steam cache not saved:', e)
+        }
+        saveLibrary()
+      }
+    } finally {
+      isEnrichingSteam.value = false
+    }
+  }
+
   function registerDiscoveredGame(game: Game) {
     discoveredGames.value.set(game.slug, game)
     discoveredGames.value.set(game.id, game)
@@ -691,6 +794,7 @@ export const useGamesStore = defineStore('games', () => {
       await syncAchievementSummaries()
       saveLibrary(true)
       lastScannedAt.value = new Date()
+      void enrichSteamGamesWithIGDB()
     } finally {
       isScanningLibrary.value = false
     }
@@ -997,6 +1101,7 @@ export const useGamesStore = defineStore('games', () => {
     getGameBySlug,
     fetchAndRegisterGame,
     enrichGameWithIGDB,
+    enrichSteamGamesWithIGDB,
     fetchLibrary,
     syncBattleNetLibrary,
     mergeBattleNetGames,

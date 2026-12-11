@@ -1785,6 +1785,9 @@ class IgdbService {
    * High-fidelity local fallback when no Twitch access token is provided
    */
   private fallbackQuery<T>(_endpoint: string, apicalypseQuery: string): T {
+    // Les correspondances externes (AppID Steam, etc.) n'existent pas dans le catalogue local
+    if (_endpoint === 'external_games') return [] as unknown as T
+
     // 1. Check if query is a search
     const searchMatch = apicalypseQuery.match(/search\s+"([^"]+)";/i)
     if (searchMatch) {
@@ -1896,6 +1899,49 @@ class IgdbService {
 
     const list = await this.queryIGDB<IGDBGame[]>('games', apicalypse)
     return list[0] || null
+  }
+
+  /**
+   * Résout des jeux IGDB à partir d'AppID Steam (external_games, source Steam = 1).
+   * Nécessite un token live : sans token, retourne une Map vide.
+   */
+  public async getGamesBySteamAppIds(appids: string[]): Promise<Map<string, IGDBGame>> {
+    const result = new Map<string, IGDBGame>()
+    if (!this.accessToken || appids.length === 0) {
+      console.info('[IGDB] Steam AppID lookup ignoré (token absent ou aucun AppID)')
+      return result
+    }
+
+    const gameFields = IGDB_EXHAUSTIVE_FIELDS.split(', ').map((f) => `game.${f}`).join(', ')
+    const CHUNK = 100
+    for (let i = 0; i < appids.length; i += CHUNK) {
+      const chunk = appids.slice(i, i + CHUNK).filter((a) => /^\d+$/.test(a))
+      if (chunk.length === 0) continue
+      const apicalypse = [
+        `fields uid, ${gameFields};`,
+        `where external_game_source = 1 & uid = (${chunk.map((a) => `"${a}"`).join(',')});`,
+        `limit 500;`
+      ].join('\n')
+      try {
+        const rows = await this.queryIGDB<Array<{ uid: string; game?: IGDBGame }>>(
+          'external_games',
+          apicalypse
+        )
+        console.info(
+          `[IGDB] Steam AppID lookup: ${Array.isArray(rows) ? rows.length : 'réponse invalide'} résultat(s) pour ${chunk.length} AppID`
+        )
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.uid && row.game && typeof row.game === 'object') {
+            result.set(String(row.uid), row.game)
+          }
+        }
+      } catch (e) {
+        console.warn('[IGDB] Steam AppID lookup failed:', e)
+      }
+      // Respect de la limite IGDB (4 req/s)
+      await new Promise((r) => setTimeout(r, 300))
+    }
+    return result
   }
 
   /**
