@@ -613,9 +613,13 @@ pub fn get_default_battlenet_prefix() -> PathBuf {
         PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()))
     });
     // Check candidate existing prefixes on Linux
-    let lutris_prefix = home.join("Games").join("battlenet");
-    if lutris_prefix.join("drive_c").exists() {
-        return lutris_prefix;
+    for lutris_prefix in [
+        home.join("Games").join("battlenet"),
+        home.join("games").join("battlenet"),
+    ] {
+        if lutris_prefix.join("drive_c").exists() {
+            return lutris_prefix;
+        }
     }
     let bottles_prefix = home
         .join(".local/share/bottles/bottles/Battle-net");
@@ -640,8 +644,8 @@ pub fn get_battlenet_config(conn: &Connection) -> Result<BattleNetConfigRecord> 
         let mut prefix_path: String = row.get(1)?;
         let mut exe_path: String = row.get(3)?;
 
-        // If currently configured prefix path does not exist, check default smart detection
-        if !std::path::Path::new(&prefix_path).exists() {
+        // If the configured prefix is missing or is not a real Wine prefix (no drive_c), use smart detection
+        if !std::path::Path::new(&prefix_path).join("drive_c").exists() {
             let smart_pfx = get_default_battlenet_prefix();
             if smart_pfx.exists() {
                 prefix_path = smart_pfx.to_string_lossy().to_string();
