@@ -41,9 +41,11 @@ jobs:
       - name: Rust check
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 
-      # These two tests need real hardware / a local Steam install.
+      # These tests need real hardware or local game/mod installs.
       - name: Rust tests
         run: >
           cargo test --manifest-path src-tauri/Cargo.toml --
           --skip test_all_processes_and_smart_disks
           --skip test_scan_local_steam_library
+          --skip test_bethesda_auto_detect_and_deploy
+          --skip test_minecraft_instances_auto_discovery_from_disk
