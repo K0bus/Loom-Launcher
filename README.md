@@ -20,8 +20,16 @@ Il regroupe la bibliothèque Steam et Battle.net, un studio Minecraft, un gestio
 
 ## Installation
 
-Téléchargez le paquet depuis les [releases](https://github.com/K0bus/Loom-Launcher/releases) :
-`.deb`, `.rpm` ou archive `.tar.gz` portable.
+**Fedora** (dépôt COPR, mises à jour via DNF) :
+
+```bash
+sudo dnf copr enable k0bus/loom-launcher
+sudo dnf install loom-launcher
+```
+
+**Autres distributions** : téléchargez le fichier depuis les
+[releases](https://github.com/K0bus/Loom-Launcher/releases) : `.deb` (Debian/Ubuntu), `.rpm`,
+`.AppImage` (toutes distributions), archive `.tar.gz` portable ou binaire brut.
 
 ## Développement
 
