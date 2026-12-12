@@ -6,9 +6,6 @@ on:
   # Lancement manuel : construit tous les paquets et les garde en artefacts du run,
   # sans créer de release (celle-ci n'est créée que sur un tag v*).
   workflow_dispatch:
-  # Manual run: builds the packages and uploads them as workflow artifacts
-  # only (no GitHub release is created).
-  workflow_dispatch:
 
 permissions:
   contents: write
