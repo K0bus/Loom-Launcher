@@ -3,6 +3,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Manual run: builds the packages and uploads them as workflow artifacts
+  # only (no GitHub release is created).
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -10,47 +13,70 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: native
     steps:
       - uses: actions/checkout@v4
 
       - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          for v in \
-            "$(node -p "require('./package.json').version")" \
-            "$(node -p "require('./src-tauri/tauri.conf.json').version")" \
-            "$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)"; do
-            if [ "$v" != "$tag" ]; then
-              echo "::error::Version mismatch: tag=$tag, file=$v"
-              exit 1
-            fi
-          done
+          v="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "$v" != "$tag" ]; then
+            echo "::error::Version mismatch: tag=$tag, native/Cargo.toml=$v"
+            exit 1
+          fi
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libxdo-dev patchelf
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libssl-dev libdbus-1-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: native
 
-      - run: npm ci
+      - name: Build release binary
+        run: cargo build --release --locked
 
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install packaging tools
+        run: cargo install --locked cargo-deb cargo-generate-rpm
+
+      - name: Build packages
+        run: |
+          ver="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          mkdir -p ../out
+          cargo deb --no-build --no-strip -o "../out/loom-launcher_${ver}_amd64.deb"
+          strip target/release/loom-native
+          cargo generate-rpm -o "../out/loom-launcher-${ver}-1.x86_64.rpm"
+          # Portable archive
+          d="loom-launcher-${ver}-linux-x86_64"
+          mkdir -p "../out/$d"
+          cp target/release/loom-native "../out/$d/loom-launcher"
+          cp ../packaging/loom-launcher.desktop ../packaging/loom-launcher.png ../LICENSE "../out/$d/"
+          tar -C ../out -czf "../out/$d.tar.gz" "$d"
+          rm -rf "../out/$d"
+          (cd ../out && sha256sum * > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Loom Launcher ${{ github.ref_name }}"
-          releaseBody: "See the assets below to download and install Loom Launcher."
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: loom-launcher-packages
+          path: out/*
+
+      - name: Create draft GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" ../out/* \
+            --draft --generate-notes $flags \
+            --title "Loom Launcher $GITHUB_REF_NAME"
