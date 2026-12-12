@@ -1,6 +1,6 @@
 [package]
 name = "loom-native"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Loom Launcher - native Slint UI"
 license = "GPL-3.0-only"
