@@ -287,6 +287,32 @@ pub fn ensure_battlenet_minimized_config(prefix: &Path) {
     }
 }
 
+/// Maps an Agent product UID (as found in `product.db`) to the code expected by
+/// `Battle.net.exe --exec="launch <code>"`. These codes are case-sensitive and differ
+/// from the UIDs: sending the raw UID (e.g. `wowf`) makes Battle.net open the wrong game.
+pub fn battlenet_launch_code(product_uid: &str) -> String {
+    let code = match product_uid.to_lowercase().as_str() {
+        "wow" => "WoW",
+        "wowf" | "wow_forever" => "WoWF",
+        "wow_classic" | "wow_classic_era" => "WoWC",
+        "fenris" => "Fen",
+        "pro" => "Pro",
+        "w3" => "W3",
+        "diablo3" | "d3" => "D3",
+        "osi" => "OSI",
+        "hs" | "hsb" => "WTCG",
+        "sc2" | "s2" => "S2",
+        "s1" => "S1",
+        "hero" => "Hero",
+        "rtro" => "RTRO",
+        "anbs" => "ANBS",
+        "gry" => "GRY",
+        "viper" => "VIPR",
+        _ => return product_uid.to_string(),
+    };
+    code.to_string()
+}
+
 /// Launches a Battle.net game delegated to the Battle.net launcher client inside the Wine prefix.
 /// Formula: WINEPREFIX="<path>" [gamemoderun] [mangohud] <runner_bin> "<path_to_Battle.net.exe>" --exec="launch <game_uid>"
 pub async fn launch_battlenet_game(
@@ -340,11 +366,7 @@ pub async fn launch_battlenet_game(
         cmd_args.push("--autostarted".to_string());
     }
 
-    let bnet_launch_uid = match product_uid {
-        "wow_forever" => "wowf",
-        other => other,
-    };
-    cmd_args.push(format!("--exec=launch {}", bnet_launch_uid));
+    cmd_args.push(format!("--exec=launch {}", battlenet_launch_code(product_uid)));
 
     let mut command = Command::new(&root_binary);
     command.args(&cmd_args);
@@ -440,6 +462,16 @@ pub async fn kill_battlenet_game(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_codes_match_battlenet_aliases() {
+        assert_eq!(battlenet_launch_code("wowf"), "WoWF");
+        assert_eq!(battlenet_launch_code("wow_forever"), "WoWF");
+        assert_eq!(battlenet_launch_code("wow"), "WoW");
+        assert_eq!(battlenet_launch_code("w3"), "W3");
+        assert_eq!(battlenet_launch_code("hs"), "WTCG");
+        assert_eq!(battlenet_launch_code("unknown_uid"), "unknown_uid");
+    }
 
     #[test]
     fn test_scan_running_battlenet_processes() {
