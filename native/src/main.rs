@@ -31,7 +31,7 @@ use minecraft::auth as mc_auth;
 
 use library::{Actions, Game, Platform};
 use slint::winit_030::WinitWindowAccessor;
-use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -151,6 +151,25 @@ fn passes(g: &Game, s: &Shared, filter: i32) -> bool {
     }
 }
 
+/// Met à jour un modèle existant ligne par ligne au lieu de le remplacer : les cartes (et leur
+/// état de survol/animation) survivent aux rafraîchissements tant que la souris ne bouge pas.
+/// Renvoie un nouveau modèle uniquement si l'actuel n'est pas un `VecModel` (premier appel).
+fn sync_rows(current: &ModelRc<GameData>, new: Vec<GameData>) -> Option<ModelRc<GameData>> {
+    let Some(vm) = current.as_any().downcast_ref::<VecModel<GameData>>() else {
+        return Some(ModelRc::new(VecModel::from(new)));
+    };
+    let old_len = vm.row_count();
+    for (i, d) in new.iter().enumerate().take(old_len) {
+        if vm.row_data(i).as_ref() != Some(d) { vm.set_row_data(i, d.clone()); }
+    }
+    if new.len() > old_len {
+        for d in &new[old_len..] { vm.push(d.clone()); }
+    } else {
+        while vm.row_count() > new.len() { vm.remove(vm.row_count() - 1); }
+    }
+    None
+}
+
 fn refresh(app: &AppWindow) {
     let s = ctx().shared.lock().unwrap();
     let q = app.get_search().to_lowercase();
@@ -163,15 +182,14 @@ fn refresh(app: &AppWindow) {
     filtered.sort_by_key(|g| std::cmp::Reverse((s.running.as_deref() == Some(g.id.as_str()), g.last_played)));
     let total_filtered = filtered.len();
     let shown: Vec<GameData> = filtered.iter().take(s.displayed.max(PAGE_SIZE)).map(|g| to_data(g, &s, false)).collect();
-    app.set_games(ModelRc::new(VecModel::from(shown)));
+    if let Some(m) = sync_rows(&app.get_games(), shown) { app.set_games(m); }
     app.set_filtered_total(total_filtered as i32);
 
     // Récents (8 max), jeu en cours en premier
     let mut recent: Vec<&Game> = s.games.iter().filter(|g| g.last_played > 0).collect();
     recent.sort_by_key(|g| std::cmp::Reverse((s.running.as_deref() == Some(g.id.as_str()), g.last_played)));
-    app.set_recent(ModelRc::new(VecModel::from(
-        recent.iter().take(8).map(|g| to_data(g, &s, false)).collect::<Vec<_>>(),
-    )));
+    let recent_rows = recent.iter().take(8).map(|g| to_data(g, &s, false)).collect::<Vec<_>>();
+    if let Some(m) = sync_rows(&app.get_recent(), recent_rows) { app.set_recent(m); }
 
     // Héros : jeu en cours sinon dernier joué sinon premier
     let hero = s.running.as_ref().and_then(|id| s.games.iter().find(|g| &g.id == id))
