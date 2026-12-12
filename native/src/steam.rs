@@ -46,7 +46,7 @@ fn known_names() -> HashMap<String, String> {
         appid: String,
         name: String,
     }
-    let raw = include_str!("../../src/services/steam_detected_games.json");
+    let raw = include_str!("steam_detected_games.json");
     serde_json::from_str::<Vec<E>>(raw)
         .map(|v| v.into_iter().map(|e| (e.appid, e.name)).collect())
         .unwrap_or_default()

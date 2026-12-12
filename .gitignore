@@ -1,6 +1,4 @@
-node_modules/
-dist/
-dist-ssr/
+target/
 *.local
 .env
 .env.*
@@ -15,13 +13,8 @@ dist-ssr/
 *.sln
 *.sw?
 
-# Tauri
-src-tauri/target/
-src-tauri/gen/schemas/
-
 # Local / Cargo
 .cargo/
-src-tauri/.cargo/
 
 # Minecraft runtime artifacts
 .mixin.out/

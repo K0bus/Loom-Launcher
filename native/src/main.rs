@@ -2,7 +2,7 @@ slint::include_modules!();
 
 // Cœur métier de src-tauri monté tel quel (aucune copie).
 #[allow(dead_code)]
-#[path = "../../src-tauri/src/db.rs"]
+#[path = "core/db.rs"]
 mod db;
 #[allow(dead_code)]
 mod battlenet;
@@ -22,10 +22,10 @@ mod settings;
 mod steam;
 mod studio;
 #[allow(dead_code, unused_imports)]
-#[path = "../../src-tauri/src/minecraft/mod.rs"]
+#[path = "core/minecraft/mod.rs"]
 mod minecraft;
 #[allow(dead_code, unused_imports)]
-#[path = "../../src-tauri/src/modding/mod.rs"]
+#[path = "core/modding/mod.rs"]
 mod modding;
 use minecraft::auth as mc_auth;
 

@@ -7,13 +7,13 @@ license = "GPL-3.0-only"
 authors = ["K0bus"]
 repository = "https://github.com/K0bus/Loom-Launcher"
 
-# Crate indépendant : ne touche pas à src-tauri (cœur métier inchangé).
+# Crate autonome (workspace propre).
 [workspace]
 
 [dependencies]
 slint = { version = "1.8", default-features = false, features = ["std", "backend-winit", "renderer-skia", "compat-1-2", "unstable-winit-030", "system-tray"] }
 tokio = { version = "1", features = ["full"] }
-# Dépendances requises par les modules de src-tauri montés tels quels (db, battlenet)
+# Dépendances du cœur métier (src/core : db, battlenet, minecraft, modding, monitoring)
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 reqwest = { version = "0.12", features = ["json", "stream"] }
