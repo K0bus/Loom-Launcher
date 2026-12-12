@@ -7,4 +7,4 @@ Icon=loom-launcher
 Terminal=false
 Categories=Game;
 MimeType=x-scheme-handler/nxm;
-StartupWMClass=loom-launcher
+StartupWMClass=loom-native

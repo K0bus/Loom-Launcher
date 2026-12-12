@@ -61,6 +61,32 @@ pub fn send_to(path: &Path, lines: &[String]) -> bool {
     true
 }
 
+const ICON_PNG: &[u8] = include_bytes!("../../packaging/loom-launcher.png");
+
+/// Installe l'icône utilisateur et complète le `.desktop` de Loom natif (sans `Icon=`, la barre des
+/// tâches Wayland n'affiche qu'une icône générique). Idempotent, appelé à chaque démarrage.
+pub fn ensure_desktop_icon() {
+    let Some(home) = dirs::home_dir() else { return };
+    let icon_dir = home.join(".local/share/icons/hicolor/128x128/apps");
+    let _ = std::fs::create_dir_all(&icon_dir);
+    let icon = icon_dir.join("loom-native.png");
+    if std::fs::read(&icon).map(|b| b != ICON_PNG).unwrap_or(true) { let _ = std::fs::write(&icon, ICON_PNG); }
+    let desktop = home.join(".local/share/applications").join(DESKTOP_ID);
+    if let Ok(t) = std::fs::read_to_string(&desktop) {
+        // NoDisplay=true empêche KDE d'associer la fenêtre à ce .desktop (icône générique) : on le retire
+        if t.lines().any(|l| l.trim() == "NoDisplay=true") || !t.lines().any(|l| l.starts_with("Icon=")) {
+            let mut kept: Vec<&str> = t.lines().filter(|l| l.trim() != "NoDisplay=true" && !l.starts_with("Icon=") && !l.starts_with("StartupWMClass=")).collect();
+            kept.push("Icon=loom-native");
+            kept.push("StartupWMClass=loom-native");
+            let _ = std::fs::write(&desktop, kept.join("\n") + "\n");
+            // Rafraîchit le cache de services KDE pour que la fenêtre trouve son icône dès ce lancement
+            for b in ["kbuildsycoca6", "kbuildsycoca5"] {
+                if std::process::Command::new(b).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok() { break; }
+            }
+        }
+    }
+}
+
 /// Enregistre Loom natif comme gestionnaire de `x-scheme-handler/nxm` (si ce n'est pas déjà le cas).
 pub fn register_handler(force: bool) -> Result<(), String> {
     let home = dirs::home_dir().ok_or("HOME introuvable")?;
@@ -80,7 +106,7 @@ pub fn register_handler(force: bool) -> Result<(), String> {
 
     let apps = home.join(".local/share/applications");
     let _ = std::fs::create_dir_all(&apps);
-    let content = format!("[Desktop Entry]\nName=Loom Launcher (natif)\nExec=\"{}\" %u\nType=Application\nMimeType=x-scheme-handler/nxm;\nTerminal=false\nCategories=Game;\nNoDisplay=true\n", exec.display());
+    let content = format!("[Desktop Entry]\nName=Loom Launcher (natif)\nExec=\"{}\" %u\nType=Application\nMimeType=x-scheme-handler/nxm;\nTerminal=false\nCategories=Game;\nIcon=loom-native\nStartupWMClass=loom-native\n", exec.display());
     std::fs::write(apps.join(DESKTOP_ID), content).map_err(|e| e.to_string())?;
 
     // Le .desktop du Loom Tauri revendique aussi nxm:// : on retire cette revendication

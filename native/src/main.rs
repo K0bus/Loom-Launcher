@@ -421,6 +421,8 @@ fn main() {
         rt: rt.handle().clone(),
     });
 
+    // app_id Wayland / WM_CLASS X11 : relie la fenêtre à son .desktop (icône barre des tâches, Alt+Tab)
+    let _ = slint::set_xdg_app_id("loom-native");
     let app = AppWindow::new().unwrap();
 
     // --- Fenêtre ---
@@ -518,6 +520,7 @@ fn main() {
     mon::wire(&app);
     studio::wire(&app);
     nxm::start_server();
+    nxm::ensure_desktop_icon();
     if let Err(e) = nxm::register_handler(false) { eprintln!("[nxm] enregistrement du gestionnaire : {e}"); }
     for u in nxm_uris { nxm::handle(u); }
     detail::wire(&app);
