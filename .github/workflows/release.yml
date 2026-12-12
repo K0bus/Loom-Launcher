@@ -18,6 +18,8 @@ jobs:
         working-directory: native
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # historique et tags complets pour le changelog
 
       - name: Check tag matches app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -63,7 +65,32 @@ jobs:
           cp ../packaging/loom-launcher.desktop ../packaging/loom-launcher.png ../LICENSE "../out/$d/"
           tar -C ../out -czf "../out/$d.tar.gz" "$d"
           rm -rf "../out/$d"
-          (cd ../out && sha256sum * > SHA256SUMS)
+
+      - name: Generate changelog and release notes
+        working-directory: .
+        run: |
+          pip install --quiet git-cliff
+          # Changelog complet (tout l'historique) joint à la release
+          git-cliff --config cliff.toml --tag "$GITHUB_REF_NAME" -o out/CHANGELOG.md
+          # Notes de cette release : commits depuis le tag précédent
+          git-cliff --config cliff.toml --latest --tag "$GITHUB_REF_NAME" --strip all -o RELEASE_NOTES.md
+          sed -i '/^## \[/d' RELEASE_NOTES.md
+          prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          {
+            echo
+            echo "## Téléchargements"
+            echo "- \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora), \`.tar.gz\` (portable)"
+            echo "- \`SHA256SUMS\` : sommes de contrôle de tous les fichiers"
+            echo "- \`CHANGELOG.md\` : historique complet"
+            if [ -n "$prev" ]; then
+              echo
+              echo "**Full changelog** : https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${GITHUB_REF_NAME}"
+            fi
+          } >> RELEASE_NOTES.md
+          # Sommes de contrôle de tous les fichiers joints
+          (cd out && sha256sum $(ls | grep -v '^SHA256SUMS$') > SHA256SUMS)
+          echo "--- release notes ---"; cat RELEASE_NOTES.md
+          echo "--- files ---"; ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
@@ -78,5 +105,5 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" ../out/* \
-            --draft --generate-notes $flags \
+            --draft --notes-file ../RELEASE_NOTES.md $flags \
             --title "Loom Launcher $GITHUB_REF_NAME"

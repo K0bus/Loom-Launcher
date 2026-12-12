@@ -1,0 +1,48 @@
+# git-cliff : changelog généré depuis les Conventional Commits
+# https://git-cliff.org/docs/configuration
+
+[changelog]
+header = """
+# Changelog
+
+Toutes les modifications notables de Loom Launcher.
+
+"""
+body = """
+{% if version %}\
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+{% for commit in commits %}\
+- {% if commit.scope %}**{{ commit.scope }}** : {% endif %}\
+{% if commit.breaking %}[**BREAKING**] {% endif %}\
+{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/K0bus/Loom-Launcher/commit/{{ commit.id }}))
+{% endfor %}
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = false
+filter_commits = false
+tag_pattern = "v[0-9].*"
+sort_commits = "oldest"
+topo_order = false
+commit_parsers = [
+  { message = "^Merge ", skip = true },
+  { message = "^feat", group = "<!-- 0 -->✨ Nouveautés" },
+  { message = "^fix", group = "<!-- 1 -->🐛 Corrections" },
+  { message = "^perf", group = "<!-- 2 -->⚡ Performances" },
+  { message = "^refactor", group = "<!-- 3 -->♻️ Refactorisation" },
+  { message = "^style", group = "<!-- 4 -->🎨 Interface" },
+  { message = "^docs", group = "<!-- 5 -->📚 Documentation" },
+  { message = "^(ci|build)", group = "<!-- 6 -->🔧 CI et build" },
+  { message = "^chore", group = "<!-- 7 -->🧹 Maintenance" },
+]
