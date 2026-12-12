@@ -23,3 +23,7 @@ local/
 logs/
 *.jar.log
 
+
+# Generated at release time
+RELEASE_NOTES.md
+/out/

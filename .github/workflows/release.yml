@@ -77,31 +77,12 @@ jobs:
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "../out/Loom_Launcher-${ver}-x86_64.AppImage"
 
-      - name: Generate changelog and release notes
+      - name: Generate changelog and release notes (English, then French)
         working-directory: .
         run: |
           pip install --quiet git-cliff
-          # Changelog complet (tout l'historique) joint à la release
-          git-cliff --config cliff.toml --tag "$GITHUB_REF_NAME" -o out/CHANGELOG.md
-          # Notes de cette release : commits depuis le tag précédent
-          git-cliff --config cliff.toml --latest --tag "$GITHUB_REF_NAME" --strip all -o RELEASE_NOTES.md
-          sed -i '/^## \[/d' RELEASE_NOTES.md
-          prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
-          {
-            echo
-            echo "## Téléchargements"
-            echo "- \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora/openSUSE)"
-            echo "- \`.AppImage\` (toutes distributions) : \`chmod +x\` puis lancer"
-            echo "- \`.tar.gz\` (portable, avec \`.desktop\` et icône) et binaire brut \`linux-x86_64\`"
-            echo "- Code source : archives \`Source code\` ci-dessous"
-            echo "- \`SHA256SUMS\` : sommes de contrôle de tous les fichiers"
-            echo "- \`CHANGELOG.md\` : historique complet"
-            if [ -n "$prev" ]; then
-              echo
-              echo "**Full changelog** : https://github.com/${GITHUB_REPOSITORY}/compare/${prev}...${GITHUB_REF_NAME}"
-            fi
-          } >> RELEASE_NOTES.md
-          # Sommes de contrôle de tous les fichiers joints
+          packaging/release-notes.sh "$GITHUB_REF_NAME" out
+          # Checksums of every attached file
           (cd out && sha256sum $(ls | grep -v '^SHA256SUMS$') > SHA256SUMS)
           echo "--- release notes ---"; cat RELEASE_NOTES.md
           echo "--- files ---"; ls -l out

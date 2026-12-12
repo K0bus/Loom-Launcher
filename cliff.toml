@@ -1,11 +1,12 @@
-# git-cliff : changelog généré depuis les Conventional Commits
+# git-cliff (English, primary): changelog generated from Conventional Commits
+# French counterpart: cliff.fr.toml
 # https://git-cliff.org/docs/configuration
 
 [changelog]
 header = """
 # Changelog
 
-Toutes les modifications notables de Loom Launcher.
+All notable changes to Loom Launcher.
 
 """
 body = """
@@ -37,12 +38,12 @@ sort_commits = "oldest"
 topo_order = false
 commit_parsers = [
   { message = "^Merge ", skip = true },
-  { message = "^feat", group = "<!-- 0 -->✨ Nouveautés" },
-  { message = "^fix", group = "<!-- 1 -->🐛 Corrections" },
-  { message = "^perf", group = "<!-- 2 -->⚡ Performances" },
-  { message = "^refactor", group = "<!-- 3 -->♻️ Refactorisation" },
-  { message = "^style", group = "<!-- 4 -->🎨 Interface" },
+  { message = "^feat", group = "<!-- 0 -->✨ Features" },
+  { message = "^fix", group = "<!-- 1 -->🐛 Bug fixes" },
+  { message = "^perf", group = "<!-- 2 -->⚡ Performance" },
+  { message = "^refactor", group = "<!-- 3 -->♻️ Refactoring" },
+  { message = "^style", group = "<!-- 4 -->🎨 UI and style" },
   { message = "^docs", group = "<!-- 5 -->📚 Documentation" },
-  { message = "^(ci|build)", group = "<!-- 6 -->🔧 CI et build" },
+  { message = "^(ci|build)", group = "<!-- 6 -->🔧 CI and build" },
   { message = "^chore", group = "<!-- 7 -->🧹 Maintenance" },
 ]
