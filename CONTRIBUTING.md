@@ -69,7 +69,6 @@ Contributors are often playing while they work, so **tests and audits must never
   ```
 
   With `LOOM_DRY_RUN=1` the launch commands are resolved and reported but never spawned.
-  (If your checkout predates this feature, it lands with the library/launch audit work.)
 
 ## Commits
 
@@ -94,4 +93,4 @@ subject line short and meaningful, since it appears verbatim in the changelog.
    notes.
 5. Review the draft and **publish** it. Publishing triggers the downstream workflows: the
    [COPR](.github/workflows/copr.yml) workflow (Fedora, see [packaging/COPR.md](packaging/COPR.md))
-   and the package repositories workflow (APT/DNF repos).
+   and the [package repositories workflow](.github/workflows/repos.yml) (APT/DNF repos).
