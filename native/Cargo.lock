@@ -2809,6 +2809,7 @@ dependencies = [
  "dirs",
  "fastnbt",
  "flate2",
+ "i-slint-backend-testing",
  "libc",
  "open",
  "reqwest",
