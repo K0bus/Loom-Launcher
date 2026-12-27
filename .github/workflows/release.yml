@@ -30,6 +30,11 @@ jobs:
             echo "::error::Version mismatch: tag=$tag, native/Cargo.toml=$v"
             exit 1
           fi
+          sv="$(awk '/^Version:/ {print $2; exit}' ../packaging/loom-launcher.spec)"
+          if [ "$sv" != "$tag" ]; then
+            echo "::error::Version mismatch: tag=$tag, packaging/loom-launcher.spec=$sv"
+            exit 1
+          fi
 
       - name: Install system dependencies
         run: |
@@ -44,6 +49,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+
+      - name: Tests
+        run: cargo test --locked
 
       - name: Build release binary
         run: cargo build --release --locked
