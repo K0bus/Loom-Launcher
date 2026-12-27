@@ -46,7 +46,7 @@ pub fn serve(path: PathBuf, on_line: impl Fn(String) + Send + 'static) {
     let Ok(listener) = UnixListener::bind(&path) else { eprintln!("[nxm] impossible d'ouvrir {}", path.display()); return };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            for line in BufReader::new(stream).lines().flatten() {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
                 let line = line.trim().to_string();
                 if !line.is_empty() { on_line(line); }
             }
@@ -54,7 +54,8 @@ pub fn serve(path: PathBuf, on_line: impl Fn(String) + Send + 'static) {
     });
 }
 
-/// Envoie des lignes à une instance qui écoute sur `path`.
+/// Envoie des lignes à une instance qui écoute sur `path` (utilisé par les tests).
+#[cfg(test)]
 pub fn send_to(path: &Path, lines: &[String]) -> bool {
     let Ok(mut s) = UnixStream::connect(path) else { return false };
     for l in lines { let _ = writeln!(s, "{l}"); }
@@ -277,6 +278,7 @@ async fn process(uri: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::await_holding_lock)] // le garde sérialise les tests qui modifient XDG_* ; runtime mono-thread
 mod tests {
     use super::*;
     use std::sync::mpsc;
@@ -291,7 +293,7 @@ mod tests {
         serve(path.clone(), move |l| { let _ = tx.send(l); });
         std::thread::sleep(Duration::from_millis(100));
         let uri = "nxm://skyrimspecialedition/mods/12604/files/749043?key=abc&expires=1&user_id=2".to_string();
-        assert!(send_to(&path, &[uri.clone()]));
+        assert!(send_to(&path, std::slice::from_ref(&uri)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), uri);
     }
 

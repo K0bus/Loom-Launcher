@@ -314,9 +314,11 @@ mod tests {
     #[test]
     fn save_then_load_roundtrips_every_field() {
         with_temp_xdg(|_| {
-            let mut s = AppSettings::default();
-            s.start_minimized = true; s.close_to_tray = false; s.after_launch = 2; s.accent = 3; s.runner = 2;
-            s.inst = [false, true, true, true]; s.dir_games = "/mnt/jeux".into(); s.igdb_id = "cid".into(); s.igdb_secret = "sec".into();
+            let s = AppSettings {
+                start_minimized: true, close_to_tray: false, after_launch: 2, accent: 3, runner: 2,
+                inst: [false, true, true, true], dir_games: "/mnt/jeux".into(), igdb_id: "cid".into(), igdb_secret: "sec".into(),
+                ..Default::default()
+            };
             save(&s).unwrap();
             let l = load();
             assert!(l.start_minimized && !l.close_to_tray);

@@ -2,6 +2,10 @@
 //! inter-plateformes et filtrage heuristique des entrées qui ne sont pas des jeux.
 //! Fonctions pures, sans I/O.
 
+// Moteur de rapprochement pas encore branché sur la bibliothèque (seul `looks_like_non_game` l'est) ;
+// il est couvert par ses tests unitaires.
+#![allow(dead_code)]
+
 use crate::library::Game;
 
 /// Suites de mots (déjà normalisés) qui désignent une édition commerciale du même jeu.
