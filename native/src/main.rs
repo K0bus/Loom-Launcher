@@ -4,6 +4,7 @@ slint::include_modules!();
 #[allow(dead_code)]
 #[path = "core/db.rs"]
 mod db;
+mod epic;
 #[allow(dead_code)]
 mod battlenet;
 mod images;
