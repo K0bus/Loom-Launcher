@@ -209,14 +209,11 @@ impl<'a> ProtoReader<'a> {
                     false
                 }
             }
-            5 => {
-                if self.pos + 4 <= self.data.len() {
+            5
+                if self.pos + 4 <= self.data.len() => {
                     self.pos += 4;
                     true
-                } else {
-                    false
                 }
-            }
             _ => false,
         }
     }
@@ -1018,7 +1015,7 @@ us|1|5b404d0f6ad32ef3c8dbe4889c372551|d5ba948ba4ff558e82ef3bc104c86ec6|c6046e9bb
         assert_eq!(parsed[0].product, "wow");
         assert_eq!(parsed[0].version, "11.0.2.56453");
         assert_eq!(parsed[0].build_key.as_deref(), Some("5b404d0f6ad32ef3c8dbe4889c372551"));
-        assert_eq!(parsed[0].active, true);
+        assert!(parsed[0].active);
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

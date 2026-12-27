@@ -95,7 +95,7 @@ fn proc_row(p: &ProcessSnapshot) -> MonProc {
     }
 }
 
-fn sort_procs(list: &mut Vec<ProcessSnapshot>, field: i32, desc: bool) {
+fn sort_procs(list: &mut [ProcessSnapshot], field: i32, desc: bool) {
     list.sort_by(|a, b| {
         let o = match field {
             0 => a.pid.cmp(&b.pid),
@@ -279,7 +279,7 @@ fn apply_all(a: &AppWindow) {
     let q = g.get_all_filter().trim().to_lowercase();
     let mut list: Vec<ProcessSnapshot> = s.all.iter().filter(|p| matches(p, &q)).cloned().collect();
     sort_procs(&mut list, s.all_sort_field, s.all_sort_desc);
-    let pages = ((list.len() + PAGE_SIZE - 1) / PAGE_SIZE).max(1);
+    let pages = list.len().div_ceil(PAGE_SIZE).max(1);
     let page = s.all_page.clamp(1, pages);
     g.set_all_total(list.len() as i32);
     g.set_all_pages(pages as i32);
@@ -451,7 +451,7 @@ pub fn wire(app: &AppWindow) {
 
     g.on_set_interval(|i| { st().interval_idx = i as usize; with_app(move |a| a.global::<Monitor>().set_interval_idx(i)); });
     g.on_toggle_pause(|| { let p = { let mut s = st(); s.paused = !s.paused; s.paused }; with_app(move |a| a.global::<Monitor>().set_paused(p)); });
-    g.on_refresh(|| poll_once());
+    g.on_refresh(poll_once);
     g.on_set_tab(|t| {
         with_app(move |a| a.global::<Monitor>().set_tab(t));
         match t { 1 => fetch_gpu(), 2 => fetch_all(), 3 => fetch_smart(false), 4 => fetch_dnf(), _ => {} }
@@ -470,11 +470,11 @@ pub fn wire(app: &AppWindow) {
     g.on_all_page_prev(move || { { let mut s = st(); s.all_page = s.all_page.saturating_sub(1).max(1); } if let Some(a) = w.upgrade() { apply_all(&a); } });
     let w = app.as_weak();
     g.on_all_page_next(move || { st().all_page += 1; if let Some(a) = w.upgrade() { apply_all(&a); } });
-    g.on_all_refresh(|| fetch_all());
-    g.on_gpu_refresh(|| fetch_gpu());
+    g.on_all_refresh(fetch_all);
+    g.on_gpu_refresh(fetch_gpu);
     g.on_smart_refresh(|| fetch_smart(false));
     g.on_smart_elevated(|| { toast("Demande d'accès administrateur (pkexec smartctl)…", 0); fetch_smart(true); });
-    g.on_dnf_refresh(|| fetch_dnf());
+    g.on_dnf_refresh(fetch_dnf);
     g.on_dnf_copy(|| {
         if crate::accounts::copy_to_clipboard("sudo dnf upgrade --refresh") { toast("Commande copiée", 1) } else { toast("Aucun utilitaire de presse-papiers (wl-copy / xclip)", 2) }
     });
