@@ -59,6 +59,20 @@ cargo test --locked     # unit and integration tests (what CI runs)
 
 On NVIDIA/Wayland, prefix with `__NV_DISABLE_EXPLICIT_SYNC=1` if rendering is broken.
 
+### UI smoke test (headless)
+
+`native/src/ui_smoke.rs` instantiates the Slint `AppWindow` with the `i-slint-backend-testing`
+backend: no display server, no window, no network. It runs as part of `cargo test`, or alone with:
+
+```bash
+cd native
+cargo test --locked ui_smoke
+```
+
+It checks that the UI builds, that every page (0-4) can be selected and shown, and that the model
+and filter properties round-trip. Pixel snapshots are not available in the testing backend; CI has a
+best-effort `ui-smoke` job that runs the real binary under `xvfb-run` and uploads a screenshot.
+
 ## Dry-run workflow
 
 Contributors are often playing while they work, so **tests and audits must never launch a game**.
