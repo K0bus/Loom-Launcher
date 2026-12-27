@@ -9,6 +9,7 @@ mod epic;
 mod battlenet;
 mod images;
 mod accounts;
+mod collections;
 mod detail;
 mod game_config;
 mod gog;
@@ -113,6 +114,7 @@ static LAST_PAGE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::n
 struct Shared {
     games: Vec<Game>,
     favorites: HashSet<String>,
+    coll: collections::Collections,
     running: Option<String>,
     launching: Option<(String, Instant)>,
     loading: bool,
@@ -197,6 +199,12 @@ fn to_data(g: &Game, s: &Shared, hero: bool) -> GameData {
 }
 
 fn passes(g: &Game, s: &Shared, filter: i32) -> bool {
+    let hidden = s.coll.is_hidden(&g.id);
+    match filter {
+        8 => return hidden,
+        _ if hidden => return false,
+        _ => {}
+    }
     match filter {
         1 => g.installed,
         2 => !g.installed,
@@ -205,6 +213,7 @@ fn passes(g: &Game, s: &Shared, filter: i32) -> bool {
         5 => g.platform == Platform::BattleNet,
         6 => g.platform == Platform::Epic,
         7 => g.platform == Platform::Gog,
+        f if f >= 9 => s.coll.collections.get((f - 9) as usize).is_some_and(|c| c.games.contains(&g.id)),
         _ => true,
     }
 }
@@ -236,15 +245,16 @@ fn refresh(app: &AppWindow) {
     let mut filtered: Vec<&Game> = s.games.iter()
         .filter(|g| passes(g, &s, filter) && (q.is_empty() || g.title.to_lowercase().contains(&q)))
         .collect();
-    // Le jeu en cours remonte en tête (comportement `recentGames` du store Vue)
-    filtered.sort_by_key(|g| std::cmp::Reverse((s.running.as_deref() == Some(g.id.as_str()), g.last_played)));
+    // Tri choisi par l'utilisateur, puis le jeu en cours remonte en tête (tri stable)
+    collections::sort_games(&mut filtered, s.coll.sort);
+    filtered.sort_by_key(|g| std::cmp::Reverse(s.running.as_deref() == Some(g.id.as_str())));
     let total_filtered = filtered.len();
     let shown: Vec<GameData> = filtered.iter().take(s.displayed.max(PAGE_SIZE)).map(|g| to_data(g, &s, false)).collect();
     if let Some(m) = sync_rows(&app.get_games(), shown) { app.set_games(m); }
     app.set_filtered_total(total_filtered as i32);
 
     // Récents (8 max), jeu en cours en premier
-    let mut recent: Vec<&Game> = s.games.iter().filter(|g| g.last_played > 0).collect();
+    let mut recent: Vec<&Game> = s.games.iter().filter(|g| g.last_played > 0 && !s.coll.is_hidden(&g.id)).collect();
     recent.sort_by_key(|g| std::cmp::Reverse((s.running.as_deref() == Some(g.id.as_str()), g.last_played)));
     let recent_rows = recent.iter().take(8).map(|g| to_data(g, &s, false)).collect::<Vec<_>>();
     if let Some(m) = sync_rows(&app.get_recent(), recent_rows) { app.set_recent(m); }
@@ -277,7 +287,9 @@ fn refresh(app: &AppWindow) {
         format!("Battle.net ({})", count(&|g| g.platform == Platform::BattleNet)).into(),
         format!("Epic ({})", count(&|g| g.platform == Platform::Epic)).into(),
         format!("GOG ({})", count(&|g| g.platform == Platform::Gog)).into(),
-    ])));
+        format!("Masqués ({})", count(&|g| s.coll.is_hidden(&g.id))).into(),
+    ].into_iter().chain(s.coll.collections.iter().map(|c| SharedString::from(format!("{} ({})", c.name, c.games.iter().filter(|id| s.games.iter().any(|g| &g.id == *id)).count())))).collect::<Vec<_>>())));
+    app.set_sort_label(s.coll.sort.label().into());
     app.set_loading(s.loading);
     app.set_running_title(s.running.as_ref().and_then(|id| s.games.iter().find(|g| &g.id == id)).map(|g| g.title.as_str()).unwrap_or("").into());
     app.set_connected_count(0);
@@ -532,8 +544,9 @@ fn main() {
         .build()
         .expect("client http");
     let favorites = library::load_favorites();
+    let coll = collections::Collections::load();
     let _ = CTX.set(Ctx {
-        shared: Arc::new(Mutex::new(Shared { favorites, displayed: PAGE_SIZE, ..Default::default() })),
+        shared: Arc::new(Mutex::new(Shared { favorites, coll, displayed: PAGE_SIZE, ..Default::default() })),
         dirty: Arc::new(AtomicBool::new(true)),
         actions: Arc::new(Actions::new()),
         client,
@@ -623,6 +636,35 @@ fn main() {
         if let Some(a) = w.upgrade() { refresh(&a); }
     });
     let w = app.as_weak();
+    app.on_cycle_sort(move || {
+        {
+            let mut s = ctx().shared.lock().unwrap();
+            s.coll.sort = s.coll.sort.next();
+            s.coll.save();
+        }
+        if let Some(a) = w.upgrade() { refresh(&a); }
+    });
+    let w = app.as_weak();
+    app.on_rename_collection(move |i, name| {
+        {
+            let mut s = ctx().shared.lock().unwrap();
+            let Some(id) = s.coll.collections.get(i as usize).map(|c| c.id.clone()) else { return };
+            if !s.coll.rename_collection(&id, &name) { drop(s); return toast("Nom de collection invalide ou déjà utilisé", 2); }
+            s.coll.save();
+        }
+        if let Some(a) = w.upgrade() { refresh(&a); }
+    });
+    let w = app.as_weak();
+    app.on_delete_collection(move |i| {
+        {
+            let mut s = ctx().shared.lock().unwrap();
+            let Some(id) = s.coll.collections.get(i as usize).map(|c| c.id.clone()) else { return };
+            s.coll.delete_collection(&id);
+            s.coll.save();
+        }
+        if let Some(a) = w.upgrade() { a.set_filter(0); refresh(&a); }
+    });
+    let w = app.as_weak();
     app.on_hero_action(move || {
         let Some(a) = w.upgrade() else { return };
         let hero = a.get_hero();
@@ -708,6 +750,19 @@ mod tests {
         assert!(passes(&a, &s, 3) && !passes(&b, &s, 3));
         assert!(passes(&a, &s, 4) && !passes(&b, &s, 4));
         assert!(passes(&b, &s, 5) && !passes(&a, &s, 5));
+    }
+
+    #[test]
+    fn hidden_games_and_collections_drive_the_filters() {
+        let mut s = Shared::default();
+        let (a, b) = (game("steam-1", Platform::Steam, true), game("gog-2", Platform::Gog, true));
+        let col = s.coll.create_collection("RPG").unwrap();
+        s.coll.add_to_collection(&col, "gog-2");
+        s.coll.toggle_hidden("steam-1");
+        assert!(!passes(&a, &s, 0) && !passes(&a, &s, 4) && passes(&b, &s, 0));
+        assert!(passes(&a, &s, 8) && !passes(&b, &s, 8));
+        assert!(passes(&b, &s, 9) && !passes(&a, &s, 9));
+        assert!(!passes(&b, &s, 10), "collection inexistante");
     }
 
     #[test]

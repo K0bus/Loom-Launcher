@@ -2,7 +2,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Ph } from "../components/ph.slint";
-import { UiBadge, UiButton, UiModal, UiSwitch } from "../components/ui.slint";
+import { UiBadge, UiButton, UiInput, UiModal, UiSwitch } from "../components/ui.slint";
 import { BackLink, Panel, Chip } from "../components/studio.slint";
 import { UiSelect, FieldLabel, SecretInput } from "../components/form.slint";
 import { GameData } from "../structs.slint";
@@ -47,6 +47,10 @@ export global Detail {
     in-out property <string> cfg-env;
     in property <string> launch-opts;
     in property <string> launch-command;
+    in property <bool> hidden;
+    in property <[string]> coll-names;
+    in property <[bool]> coll-member;
+    in property <[string]> tags;
 
     callback back();
     callback cfg-save();
@@ -59,6 +63,11 @@ export global Detail {
     callback open-url(string);
     callback open-shot(int);
     callback toggle-favorite();
+    callback toggle-hidden();
+    callback toggle-collection(int);
+    callback create-collection(string);
+    callback add-tag(string);
+    callback remove-tag(string);
     callback open-folder();
     callback news-click(int);
 }
@@ -190,6 +199,23 @@ export component GameDetail inherits Rectangle {
                             Metric { label: "TEMPS DE JEU"; value: Detail.game.playtime; }
                             Metric { label: "SUCCÈS"; value: Detail.ach-total > 0 ? Detail.ach-unlocked + "/" + Detail.ach-total : "Non répertoriés"; tint: Theme.amber-300; }
                         }
+                    }
+                }
+                // Collections, tags et masquage
+                VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        Text { text: "COLLECTIONS"; font-family: Theme.font-mono; font-size: 10px; font-weight: 600; color: Theme.zinc-500; vertical-alignment: center; }
+                        for n[i] in Detail.coll-names: Chip { text: n; active: Detail.coll-member[i]; clicked => { Detail.toggle-collection(i); } }
+                        UiInput { width: 240px; height: 30px; placeholder: "Ajouter à une collection..."; accepted(t) => { Detail.create-collection(t); self.text = ""; } }
+                        Chip { text: Detail.hidden ? "Afficher dans la bibliothèque" : "Masquer"; active: Detail.hidden; clicked => { Detail.toggle-hidden(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: start;
+                        Text { text: "TAGS"; font-family: Theme.font-mono; font-size: 10px; font-weight: 600; color: Theme.zinc-500; vertical-alignment: center; }
+                        for t in Detail.tags: Chip { text: t + "  ×"; active: true; clicked => { Detail.remove-tag(t); } }
+                        UiInput { width: 240px; height: 30px; placeholder: "Nouveau tag (Entrée)..."; accepted(t) => { Detail.add-tag(t); self.text = ""; } }
                     }
                 }
                 // Liens contextuels

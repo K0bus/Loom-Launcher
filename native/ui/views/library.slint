@@ -61,10 +61,14 @@ export component LibraryView inherits Rectangle {
     in property <int> total-count;
     in-out property <string> search;
     in property <[string]> tag-labels;
+    in property <string> sort-label;
+    callback cycle-sort();
+    callback rename-collection(int, string);
+    callback delete-collection(int);
     in property <bool> loading;
     in property <int> filtered-total;
     callback load-more();
-    in-out property <int> filter: 0;   // 0 tous, 1 installés, 2 non installés, 3 favoris, 4 steam, 5 battle.net, 6 epic, 7 gog
+    in-out property <int> filter: 0;   // 0 tous, 1 installés, 2 non installés, 3 favoris, 4 steam, 5 battle.net, 6 epic, 7 gog, 8 masqués, 9+ collections
 
     callback hero-action();
     callback play(string);
@@ -226,6 +230,7 @@ export component LibraryView inherits Rectangle {
                         icon: Icons.search; placeholder: "Rechercher dans la bibliothèque...";
                         text <=> root.search;
                     }
+                    UiButton { y: 3px; variant: 1; size: 1; icon: Icons.squares; text: root.sort-label; clicked => { root.cycle-sort(); } }
                     UiButton { y: 3px; variant: 1; size: 1; icon: Icons.refresh; text: root.loading ? "Analyse..." : "Actualiser"; enabled: !root.loading; clicked => { root.refresh(); } }
                     UiButton { y: 3px; variant: 2; size: 1; icon: Icons.globe; text: "IGDB"; clicked => { root.open-igdb(); } }
                 }
@@ -238,6 +243,12 @@ export component LibraryView inherits Rectangle {
                         active: root.filter == i;
                         clicked => { root.filter = i; }
                     }
+                }
+
+                if root.filter >= 9: HorizontalLayout {
+                    x: root.content-w - 560px; y: 84px; width: 560px; height: 30px; spacing: 8px; alignment: end;
+                    UiInput { width: 240px; height: 30px; placeholder: "Renommer la collection (Entrée)..."; accepted(t) => { root.rename-collection(root.filter - 9, t); self.text = ""; } }
+                    UiButton { variant: 2; size: 1; icon: Icons.x; text: "Supprimer la collection"; clicked => { root.delete-collection(root.filter - 9); } }
                 }
 
                 if root.games.length < root.filtered-total: UiButton {
