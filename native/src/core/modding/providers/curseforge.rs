@@ -327,10 +327,7 @@ impl ModProvider for CurseForgeProvider {
                 let is_required = rel_type == 3;
 
                 // Lookup name of dep_mod_id
-                let name = match self.get_mod_name(&dep_mod_id).await {
-                    Ok(n) => Some(n),
-                    Err(_) => None,
-                };
+                let name = self.get_mod_name(&dep_mod_id).await.ok();
 
                 deps.push(RemoteDependency {
                     remote_mod_id: dep_mod_id,

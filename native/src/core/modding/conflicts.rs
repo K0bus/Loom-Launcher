@@ -56,7 +56,7 @@ pub fn scan_and_resolve_conflicts(
         // We only consider it a conflict if more than 1 mod provides the same file
         if claimants.len() > 1 {
             // Sort by priority descending: highest priority first
-            claimants.sort_by(|a, b| b.load_priority.cmp(&a.load_priority));
+            claimants.sort_by_key(|a| std::cmp::Reverse(a.load_priority));
 
             let winner_id = if let Some(explicit_winner) = rules_map.get(&rel_path) {
                 if claimants.iter().any(|c| &c.mod_id == explicit_winner) {

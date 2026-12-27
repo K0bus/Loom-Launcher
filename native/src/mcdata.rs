@@ -102,7 +102,8 @@ fn motd_text(d: &serde_json::Value) -> String {
 pub fn clean_motd(s: &str) -> String {
     let mut out = String::new();
     let mut skip = false;
-    for c in s.chars() { if skip { skip = false; continue; } if c == '§' { skip = true; continue; } out.push(c); }
+    for c in s.chars() { if skip { skip = false; continue; }
+        if c == '§' { skip = true; continue; } out.push(c); }
     out.trim().to_string()
 }
 
@@ -196,7 +197,7 @@ pub fn list_saves_in(dir: &Path) -> Vec<SaveInfo> {
         let (name, last, gt, ver) = read_level_dat(&p.join("level.dat")).unwrap_or((folder.clone(), 0, -1, String::new()));
         out.push(SaveInfo { folder: folder.clone(), name: if name.is_empty() { folder } else { name }, last_played_ms: last, game_mode: game_mode_name(gt).to_string(), version: ver, size_bytes: dir_size(&p) });
     }
-    out.sort_by(|a, b| b.last_played_ms.cmp(&a.last_played_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.last_played_ms));
     out
 }
 
@@ -260,7 +261,7 @@ pub fn parse_modrinth_hit(h: &serde_json::Value) -> Modpack {
     Modpack {
         id: h["project_id"].as_str().unwrap_or("").into(), title: h["title"].as_str().unwrap_or("").into(), author: h["author"].as_str().unwrap_or("").into(),
         downloads: h["downloads"].as_u64().unwrap_or(0), summary: h["description"].as_str().unwrap_or("").into(), loader,
-        mc_version: h["versions"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).last()).unwrap_or("1.20.1").into(),
+        mc_version: h["versions"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).next_back()).unwrap_or("1.20.1").into(),
         source: "modrinth".into(), icon_url: h["icon_url"].as_str().unwrap_or("").into(),
     }
 }

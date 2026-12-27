@@ -170,11 +170,10 @@ pub async fn get_version_metadata(client: &Client, version_id: &str) -> Result<V
                         if os_name.is_none() || os_name == Some("linux") {
                             allowed = true;
                         }
-                    } else if action == "disallow" {
-                        if os_name == Some("linux") {
+                    } else if action == "disallow"
+                        && os_name == Some("linux") {
                             allowed = false;
                         }
-                    }
                 }
                 if !allowed {
                     continue;

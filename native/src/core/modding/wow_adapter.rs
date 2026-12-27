@@ -87,7 +87,7 @@ impl GameAdapter for WowAdapter {
         self.resolve_default_addons_dir()
     }
 
-    fn normalize_staged_mod(&self, mod_staged_path: &PathBuf) -> Result<(), String> {
+    fn normalize_staged_mod(&self, mod_staged_path: &std::path::Path) -> Result<(), String> {
         if !mod_staged_path.is_dir() {
             return Err(format!("Staged addon path is not a directory: {}", mod_staged_path.display()));
         }

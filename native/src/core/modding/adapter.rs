@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderKind {
@@ -30,7 +30,7 @@ impl ProviderKind {
     }
 
     pub fn from_str(s: &str) -> Self {
-        match s.to_lowercase().replace('_', "").replace('-', "").as_str() {
+        match s.to_lowercase().replace(['_', '-'], "").as_str() {
             "modrinth" => ProviderKind::Modrinth,
             "curseforge" => ProviderKind::CurseForge,
             "nexus" | "nexusmods" => ProviderKind::NexusMods,
@@ -182,7 +182,7 @@ pub trait GameAdapter: Send + Sync {
     fn get_deployment_directory(&self, profile_id: &str) -> PathBuf;
 
     /// Normalise le contenu d'une archive téléchargée selon la structure du jeu
-    fn normalize_staged_mod(&self, mod_staged_path: &PathBuf) -> Result<(), String>;
+    fn normalize_staged_mod(&self, mod_staged_path: &Path) -> Result<(), String>;
 
     /// Déploie l'ensemble des symlinks du profil actif vers le dossier cible
     fn deploy_profile(&self, profile_id: &str) -> Result<(), String>;

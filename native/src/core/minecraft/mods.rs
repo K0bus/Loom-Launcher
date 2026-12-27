@@ -113,9 +113,7 @@ pub async fn search_mods(
             _ => "",
         };
 
-        let mut url = format!(
-            "https://api.curseforge.com/v1/mods/search?gameId=432&classId=6&pageSize=30&sortField=2&sortOrder=desc"
-        );
+        let mut url = "https://api.curseforge.com/v1/mods/search?gameId=432&classId=6&pageSize=30&sortField=2&sortOrder=desc".to_string();
         let q_trimmed = query.trim();
         if !q_trimmed.is_empty() {
             url.push_str(&format!("&searchFilter={}", urlencoding::encode(q_trimmed)));
@@ -181,11 +179,12 @@ pub async fn search_mods(
         }
     }
 
-    results.sort_by(|a, b| b.downloads.cmp(&a.downloads));
+    results.sort_by_key(|a| std::cmp::Reverse(a.downloads));
     Ok(results)
 }
 
 /// Downloads mod archive into shared cache and deploys symlink to instance
+#[allow(clippy::too_many_arguments)] // signature publique stable, appelée avec les champs d'un résultat de recherche
 pub async fn install_mod(
     client: &Client,
     instance_id: &str,
@@ -294,7 +293,7 @@ pub async fn install_mod(
     create_symlink_atomic(&cached_path, &target_symlink)?;
 
     // 3. Insert record into SQLite
-    let mod_record_id = format!("pmod-{}", Uuid::new_v4().to_string().replace('-', "")[..10].to_string());
+    let mod_record_id = format!("pmod-{}", &Uuid::new_v4().to_string().replace('-', "")[..10]);
     let display_name = mod_name.unwrap_or(&safe_filename).to_string();
 
     let record = ProfileModRecord {
@@ -400,7 +399,7 @@ pub fn install_local_mod(
     let target_symlink = get_instance_mods_dir(instance_id).join(&safe_filename);
     create_symlink_atomic(&cache_path, &target_symlink)?;
 
-    let mod_id = format!("pmod-{}", Uuid::new_v4().to_string().replace('-', "")[..10].to_string());
+    let mod_id = format!("pmod-{}", &Uuid::new_v4().to_string().replace('-', "")[..10]);
     let name = safe_filename.replace(".jar", "").replace(".zip", "");
 
     let record = ProfileModRecord {

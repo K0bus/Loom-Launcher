@@ -70,7 +70,7 @@ impl GameAdapter for MinecraftAdapter {
         mods_dir
     }
 
-    fn normalize_staged_mod(&self, mod_staged_path: &PathBuf) -> Result<(), String> {
+    fn normalize_staged_mod(&self, mod_staged_path: &Path) -> Result<(), String> {
         if !mod_staged_path.exists() {
             return Err(format!("Staged mod path does not exist: {}", mod_staged_path.display()));
         }

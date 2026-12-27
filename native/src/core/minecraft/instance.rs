@@ -86,7 +86,7 @@ pub struct CreateInstanceParams {
 
 /// Creates a new compartmentalized Minecraft instance with isolated .minecraft folder
 pub fn create_instance(params: CreateInstanceParams) -> Result<MinecraftInstanceRecord, String> {
-    let instance_id = format!("inst-{}", Uuid::new_v4().to_string().replace('-', "")[..12].to_string());
+    let instance_id = format!("inst-{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let instance_dir = get_instance_dir(&instance_id);
     let mc_dir = get_instance_minecraft_dir(&instance_id);
 

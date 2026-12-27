@@ -599,7 +599,7 @@ fn main() {
     });
     let w = app.as_weak();
     app.on_open_game(move |id| { if let Some(a) = w.upgrade() { detail::open(&a, &id); } });
-    app.on_refresh(|| reload());
+    app.on_refresh(reload);
     app.on_open_igdb(|| {});
     app.on_load_more(|| {
         ctx().shared.lock().unwrap().displayed += PAGE_SIZE;
