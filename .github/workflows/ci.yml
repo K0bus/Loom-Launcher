@@ -23,7 +23,7 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Dépendances système (Slint / Skia / winit)
         run: |
@@ -54,7 +54,7 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Dépendances système
         run: |
@@ -97,7 +97,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # Le changelog (git-cliff) est généré depuis les messages de commit
@@ -115,7 +115,7 @@ jobs:
     name: Packaging lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends desktop-file-utils shellcheck rpmlint
       - name: .desktop file
@@ -130,7 +130,7 @@ jobs:
     name: Version consistency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Spec version matches Cargo.toml
         run: |
           c="$(grep -m1 '^version' native/Cargo.toml | cut -d'"' -f2)"
