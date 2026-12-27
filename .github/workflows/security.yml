@@ -20,3 +20,5 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: native
+          # zbus 5.x est imposé par Slint/ksni (voir native/.cargo/audit.toml)
+          ignore: RUSTSEC-2026-0724
