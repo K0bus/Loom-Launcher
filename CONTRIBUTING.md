@@ -25,6 +25,7 @@ Application logic, wired to the Slint globals.
 | `images.rs` | Disk cache for covers and banners (Slint cannot load URLs) |
 | `game_config.rs` | Per-game runner configuration (runner, GameMode, MangoHud, env vars) |
 | `settings.rs` | Settings persisted under `~/.local/share/loom/` |
+| `installer.rs` | Launcher install plans (pure planner, `pkexec` argv only, simulation only — `execute` refuses real runs) |
 | `accounts.rs` | Steam, Battle.net and Microsoft account detection |
 | `pages.rs` | Wiring of the Settings and Accounts pages |
 | `studio.rs` | Modding Studio: Minecraft, World of Warcraft, Bethesda |

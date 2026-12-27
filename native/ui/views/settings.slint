@@ -53,6 +53,7 @@ export global Settings {
     in property <[LauncherRow]> launchers;
     in property <string> launcher-hints;
     in property <bool> launchers-busy;
+    in-out property <string> install-plan;
     // État
     in property <bool> saved;
 
@@ -66,6 +67,7 @@ export global Settings {
     callback install-update();
     callback accent-changed(int);
     callback detect-launchers();
+    callback simulate-install(string);
 }
 
 component PlatformRow inherits Rectangle {
@@ -315,7 +317,16 @@ export component SettingsView inherits Rectangle {
                         if l.version != "": Text { text: l.version; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-400; vertical-alignment: center; }
                         if l.method != "": UiBadge { text: l.method; variant: 0; y: 6px; }
                         UiBadge { text: l.installed ? "INSTALLÉ" : "ABSENT"; variant: l.installed ? 2 : 4; dot: true; y: 6px; }
+                        UiButton { variant: 2; size: 0; text: "Simuler l'installation"; clicked => { Settings.simulate-install(l.name); } }
                     }
+                }
+                if Settings.install-plan != "": VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        FieldLabel { text: "SIMULATION D'INSTALLATION (RIEN N'EST EXÉCUTÉ)"; horizontal-stretch: 1; }
+                        UiButton { variant: 2; size: 0; text: "Fermer"; clicked => { Settings.install-plan = ""; } }
+                    }
+                    Text { text: Settings.install-plan; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-300; wrap: word-wrap; }
                 }
                 if Settings.launcher-hints != "": VerticalLayout {
                     spacing: 6px;

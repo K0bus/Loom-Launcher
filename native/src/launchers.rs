@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub enum Launcher { Steam, BattleNet, Epic, Gog }
 
 impl Launcher {
+    pub fn from_label(s: &str) -> Option<Self> {
+        [Launcher::Steam, Launcher::BattleNet, Launcher::Epic, Launcher::Gog].into_iter().find(|l| l.label() == s)
+    }
     pub fn label(self) -> &'static str {
         match self { Launcher::Steam => "Steam", Launcher::BattleNet => "Battle.net", Launcher::Epic => "Epic Games", Launcher::Gog => "GOG" }
     }
