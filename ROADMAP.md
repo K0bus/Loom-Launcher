@@ -10,7 +10,7 @@ Issues and their grouping live in the [GitHub issues](https://github.com/K0bus/L
 - CI hardening: clippy (blocking), conventional-commit check, packaging lint, scheduled `cargo audit`, Dependabot
 
 ## 0.3 — More stores
-- Epic Games Store (Legendary / Heroic config import), GOG (Heroic / gogdl)
+- ~~Epic Games Store (Legendary / Heroic config import)~~ (done: `native/src/epic.rs`, issue #10; launches via `legendary` or Heroic), GOG (Heroic / gogdl)
 - ~~Unified library model: one `Store` trait (scan, launch plan, running detection) instead of per-store branches in `library.rs`~~ (done: `native/src/store.rs`)
 - Launcher detection (read-only): Steam, Battle.net, Epic, GOG status + performance hints in `--audit` and Settings (`native/src/launchers.rs`, issue #29 step 1); install plans (polkit `pkexec`, simulation only, no real execution yet): `loom-native --plan-install <steam|battlenet|epic|gog|all>` and the Settings "Simuler l'installation" button (`native/src/installer.rs`, issue #29 step 2)
 - Cross-store duplicate detection (same game owned on Steam and GOG)
