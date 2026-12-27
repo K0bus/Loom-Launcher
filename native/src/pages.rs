@@ -1,6 +1,6 @@
 //! Câblage des pages Paramètres et Comptes (globals Slint `Settings` / `Accounts`).
 
-use crate::{accounts, ctx, images, library, mc_auth, reload, settings, toast, update, AppWindow};
+use crate::{accounts, ctx, images, launchers, library, mc_auth, reload, settings, toast, update, AppWindow};
 use crate::{Accounts, ListRow, Settings, Theme};
 use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Mutex, OnceLock};
@@ -189,6 +189,8 @@ fn wire_settings(app: &AppWindow) {
         }
     });
 
+    g.on_detect_launchers(refresh_launchers);
+
     g.on_test_notification(|| {
         match settings::notify("Loom Launcher", "Test réussi : Les notifications de bureau sont pleinement opérationnelles !") {
             Ok(_) => toast("Notification de bureau envoyée !", 1),
@@ -243,6 +245,40 @@ fn wire_settings(app: &AppWindow) {
                     Err(e) => toast(format!("Échec de génération du token : {e}"), 2),
                 }
             });
+        });
+    });
+}
+
+/// Détection des lanceurs (lecture seule) hors du thread UI, puis publication dans les réglages.
+fn refresh_launchers() {
+    with_app(|a| a.global::<Settings>().set_launchers_busy(true));
+    ctx().rt.spawn(async {
+        let res = tokio::task::spawn_blocking(|| {
+            let env = launchers::Env::system();
+            let st = launchers::detect_all_in(&env);
+            let hints = launchers::performance_hints(&env, &st);
+            (st, hints)
+        }).await;
+        with_app(move |a| {
+            let g = a.global::<Settings>();
+            g.set_launchers_busy(false);
+            if let Ok((st, hints)) = res {
+                let rows: Vec<crate::LauncherRow> = st.iter().map(|s| {
+                    let mut detail: Vec<String> = Vec::new();
+                    if let Some(p) = &s.path { detail.push(p.display().to_string()); }
+                    detail.extend(s.notes.iter().cloned());
+                    if detail.is_empty() { detail.push("Non détecté".into()); }
+                    crate::LauncherRow {
+                        name: s.launcher.label().into(),
+                        installed: s.installed,
+                        method: if s.installed { s.method.label().into() } else { "".into() },
+                        version: s.version.clone().unwrap_or_default().into(),
+                        detail: detail.join("\n").into(),
+                    }
+                }).collect();
+                g.set_launchers(slint::ModelRc::new(slint::VecModel::from(rows)));
+                g.set_launcher_hints(hints.iter().map(|h| format!("• {h}")).collect::<Vec<_>>().join("\n").into());
+            }
         });
     });
 }
@@ -527,6 +563,7 @@ pub fn wire(app: &AppWindow) {
     push_settings(app, &s);
     apply_accent(app, s.accent);
     wire_settings(app);
+    refresh_launchers();
     wire_accounts(app);
     refresh_accounts();
 
