@@ -79,11 +79,11 @@ jobs:
           # Bibliothèque fictive : aucun scan de la machine, aucun réseau, données dans un dossier temporaire
           LOOM_FIXTURE: "1"
         run: |
-          # name:page:filtre:taille:hauteur de l'écran Xvfb. Chaque capture est écrite après 8 s puis
+          # name:page:filtre:taille:hauteur de l'écran Xvfb:défilement. Chaque capture est écrite après 8 s puis
           # l'application quitte ; timeout en filet de sécurité. Filtre 9 = première collection.
-          for spec in library:0:0:1280x2400:2400 library-collection:0:9:1280x2400:2400 settings:3:0:1280x4200:4200; do
-            IFS=: read -r name page filter size height <<< "$spec"
-            export LOOM_START_PAGE="$page" LOOM_START_FILTER="$filter" LOOM_SIZE="$size" LOOM_SNAPSHOT="${{ github.workspace }}/snapshot-$name.ppm"
+          for spec in library:0:0:1280x800:800:760 library-collection:0:9:1280x800:800:760 settings:3:0:1280x4200:4200:0; do
+            IFS=: read -r name page filter size height scroll <<< "$spec"
+            export LOOM_START_PAGE="$page" LOOM_START_FILTER="$filter" LOOM_START_SCROLL="$scroll" LOOM_SIZE="$size" LOOM_SNAPSHOT="${{ github.workspace }}/snapshot-$name.ppm"
             xvfb-run -a -s "-screen 0 1280x${height}x24" timeout 30 ./target/debug/loom-native || true
             test -s "$LOOM_SNAPSHOT"
             convert "$LOOM_SNAPSHOT" "${{ github.workspace }}/snapshot-$name.png"

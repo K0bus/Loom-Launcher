@@ -52,6 +52,8 @@ component Metric inherits Rectangle {
 export component LibraryView inherits Rectangle {
     in property <[GameData]> games;
     in property <[GameData]> recent;
+    // Décalage initial (captures d'écran CI : LOOM_START_SCROLL)
+    in property <length> start-scroll: 0px;
     in property <GameData> hero;
     in property <bool> has-hero;
     in property <string> hero-playtime;
@@ -93,6 +95,7 @@ export component LibraryView inherits Rectangle {
     private property <length> recent-h: recent-rows * (card-h + 16px) + 40px;
 
     ScrollView {
+        content-y: -root.start-scroll;
         content-width: root.width;
         content-height: (root.has-hero ? max(root.height, 580px) : 0px) + 140px + (recent.length > 0 ? recent-h + 40px : 0px) + 220px + rows * (card-h + 20px);
 

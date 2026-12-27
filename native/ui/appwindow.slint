@@ -27,6 +27,7 @@ export component AppWindow inherits Window {
 
     // 0 bibliothèque, 1 modding, 2 monitoring, 3 paramètres, 4 comptes
     in-out property <int> page: 0;
+    in property <length> library-start-scroll: 0px;
     in-out property <bool> win-maximized: false;
     in property <[GameData]> games;
     in property <[GameData]> recent;
@@ -105,6 +106,7 @@ export component AppWindow inherits Window {
                     hero-playtime: root.hero-playtime; hero-unlocked: root.hero-unlocked; hero-total: root.hero-total;
                     installed-count: root.installed-count; total-count: root.total-count;
                     search <=> root.search;
+                    start-scroll: root.library-start-scroll;
                     filter <=> root.filter;
                     tag-labels: root.tag-labels;
                     sort-label: root.sort-label;
