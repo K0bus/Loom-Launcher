@@ -72,24 +72,25 @@ jobs:
       - name: Build
         run: cargo build --locked
 
-      - name: Run the app under Xvfb and capture the settings page
+      - name: Run the app under Xvfb and capture the library and settings pages
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
-          LOOM_START_PAGE: "3"
           LOOM_SIZE: 1280x800
-          LOOM_SNAPSHOT: ${{ github.workspace }}/snapshot.ppm
           LOOM_DRY_RUN: "1"
         run: |
-          # Le snapshot est écrit après 8 s puis l'application quitte ; timeout en filet de sécurité
-          xvfb-run -a -s "-screen 0 1280x800x24" timeout 30 ./target/debug/loom-native || true
-          test -s "$LOOM_SNAPSHOT"
-          convert "$LOOM_SNAPSHOT" "${{ github.workspace }}/snapshot.png"
+          # Chaque capture est écrite après 8 s puis l'application quitte ; timeout en filet de sécurité
+          for page in 0:library 3:settings; do
+            export LOOM_START_PAGE="${page%%:*}" LOOM_SNAPSHOT="${{ github.workspace }}/snapshot-${page##*:}.ppm"
+            xvfb-run -a -s "-screen 0 1280x800x24" timeout 30 ./target/debug/loom-native || true
+            test -s "$LOOM_SNAPSHOT"
+            convert "$LOOM_SNAPSHOT" "${{ github.workspace }}/snapshot-${page##*:}.png"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-snapshot
-          path: snapshot.png
+          path: snapshot-*.png
           if-no-files-found: ignore
 
   commits:
