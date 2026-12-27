@@ -501,6 +501,27 @@ fn main() {
     // app_id Wayland / WM_CLASS X11 : relie la fenêtre à son .desktop (icône barre des tâches, Alt+Tab)
     let _ = slint::set_xdg_app_id("loom-native");
     let app = AppWindow::new().unwrap();
+    // Diagnostic / captures d'écran : LOOM_START_PAGE=3 ouvre directement les paramètres
+    // LOOM_SNAPSHOT=/chemin/capture.ppm : enregistre une capture de la fenêtre après 8 s puis quitte
+    if let Ok(path) = std::env::var("LOOM_SNAPSHOT") {
+        let w = app.as_weak();
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::SingleShot, Duration::from_secs(8), move || {
+            if let Some(a) = w.upgrade() {
+                if let Ok(buf) = a.window().take_snapshot() {
+                    let mut out = format!("P6\n{} {}\n255\n", buf.width(), buf.height()).into_bytes();
+                    for px in buf.as_slice() { out.extend_from_slice(&[px.r, px.g, px.b]); }
+                    let _ = std::fs::write(&path, out);
+                }
+            }
+            let _ = slint::quit_event_loop();
+        });
+        std::mem::forget(t);
+    }
+    if let Some((w, h)) = std::env::var("LOOM_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))) {
+        app.window().set_size(slint::PhysicalSize::new(w, h));
+    }
+    if let Some(p) = std::env::var("LOOM_START_PAGE").ok().and_then(|v| v.parse::<i32>().ok()) { app.set_page(p); }
 
     // --- Fenêtre ---
     // Fermer : réduit dans la barre d'état si « Close to Tray » est actif, sinon quitte
