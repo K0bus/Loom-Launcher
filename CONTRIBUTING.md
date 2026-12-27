@@ -1,0 +1,97 @@
+# Contributing to Loom Launcher
+
+Loom Launcher is a native Linux game launcher written in Rust with a [Slint](https://slint.dev) UI.
+All code lives in the `native/` crate. Only native Slint calls are accepted: no webview, no Tauri.
+
+## Module layout
+
+### `native/ui/`
+
+Slint UI: window, views, components and theme.
+
+### `native/src/`
+
+Application logic, wired to the Slint globals.
+
+| File | Role |
+|---|---|
+| `main.rs` | Entry point, window setup, tray, wiring of every page |
+| `library.rs` | Unified library model (Steam + Battle.net), persisted favorites, system actions |
+| `steam.rs` | Local Steam library scan, running game detection, launch, stop, install, uninstall |
+| `battlenet.rs` | Mounts the Battle.net modules of `core/battlenet` |
+| `detail.rs` | Game detail page: Steam metadata, news, achievements |
+| `igdb.rs` | IGDB v4 client with on-disk cache |
+| `images.rs` | Disk cache for covers and banners (Slint cannot load URLs) |
+| `game_config.rs` | Per-game runner configuration (runner, GameMode, MangoHud, env vars) |
+| `settings.rs` | Settings persisted under `~/.local/share/loom/` |
+| `accounts.rs` | Steam, Battle.net and Microsoft account detection |
+| `pages.rs` | Wiring of the Settings and Accounts pages |
+| `studio.rs` | Modding Studio: Minecraft, World of Warcraft, Bethesda |
+| `mcdata.rs` | Minecraft instance data: servers, ping, worlds, modpacks |
+| `nxm.rs` | `nxm://` links (Nexus Mods), single instance, download and install |
+| `mon.rs`, `monitoring.rs` | Monitoring page and metrics collector mounting |
+
+### `native/src/core/`
+
+Business core, independent of the UI.
+
+| Path | Role |
+|---|---|
+| `db.rs` | SQLite database |
+| `battlenet/` | Battle.net: `auth`, `detector`, `launcher`, `wow` |
+| `minecraft/` | Instances, auth, manifests, runtime, modpacks, mods, launcher |
+| `modding/` | Mod adapters (`bethesda`, `wow_adapter`), `fomod`, `conflicts`, `plugins`, `symlink`, `nexus`, `registry`, `providers/` |
+| `monitoring/` | Metrics `collector` and `models` |
+
+## Build and test
+
+Requirements: stable Rust and the development libraries for fontconfig, freetype, xkbcommon,
+wayland, X11, EGL/GL, OpenSSL and D-Bus.
+
+```bash
+cd native
+cargo run --locked      # run the app
+cargo test --locked     # unit and integration tests (what CI runs)
+```
+
+On NVIDIA/Wayland, prefix with `__NV_DISABLE_EXPLICIT_SYNC=1` if rendering is broken.
+
+## Dry-run workflow
+
+Contributors are often playing while they work, so **tests and audits must never launch a game**.
+
+- Tests must not call the real launch, stop, install or uninstall paths. Test the command that
+  would be built, not its execution.
+- To inspect what the launcher would do without side effects, use the dry-run audit:
+
+  ```bash
+  LOOM_DRY_RUN=1 loom-native --audit
+  ```
+
+  With `LOOM_DRY_RUN=1` the launch commands are resolved and reported but never spawned.
+  (If your checkout predates this feature, it lands with the library/launch audit work.)
+
+## Commits
+
+We use [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `ci:`,
+`chore:`, `docs:`, `refactor:`, `test:`, with an optional scope, for example
+`fix(battlenet): launch games with launch codes`. Use `!` or a `BREAKING CHANGE:` footer for
+breaking changes.
+
+Commits feed [git-cliff](https://git-cliff.org) (`cliff.toml`, English, and `cliff.fr.toml`,
+French) to generate the changelog and release notes: **English first, French second**. Keep the
+subject line short and meaningful, since it appears verbatim in the changelog.
+
+## Releases
+
+1. Bump the version in **both** `native/Cargo.toml` and `packaging/loom-launcher.spec`. They must
+   match.
+2. Commit (`chore(release): bump version to X.Y.Z`) and push to `main`.
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must match
+   `native/Cargo.toml`, otherwise the workflow fails.
+4. The [Release](.github/workflows/release.yml) workflow builds the binary and the `.deb`, `.rpm`,
+   `.tar.gz` packages with `SHA256SUMS`, and creates a **draft** GitHub release with the bilingual
+   notes.
+5. Review the draft and **publish** it. Publishing triggers the downstream workflows: the
+   [COPR](.github/workflows/copr.yml) workflow (Fedora, see [packaging/COPR.md](packaging/COPR.md))
+   and the package repositories workflow (APT/DNF repos).
