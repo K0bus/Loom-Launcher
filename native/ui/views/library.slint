@@ -90,6 +90,8 @@ export component LibraryView inherits Rectangle {
     private property <int> cols: max(2, min(6, floor((content-w + 20px) / 200px)));
     private property <length> card-w: (content-w - (cols - 1) * 20px) / cols;
     private property <length> card-h: card-w * 4 / 3 + 100px;
+    // Une collection active ajoute une ligne (renommer / supprimer) sous les pastilles de filtre
+    private property <length> grid-y: root.filter >= 9 ? 174px : 134px;
     private property <int> rows: ceil(games.length / cols);
     private property <int> recent-rows: ceil(recent.length / cols);
     private property <length> recent-h: recent-rows * (card-h + 16px) + 40px;
@@ -97,7 +99,7 @@ export component LibraryView inherits Rectangle {
     ScrollView {
         content-y: -root.start-scroll;
         content-width: root.width;
-        content-height: (root.has-hero ? max(root.height, 580px) : 0px) + 140px + (recent.length > 0 ? recent-h + 40px : 0px) + 220px + rows * (card-h + 20px);
+        content-height: (root.has-hero ? max(root.height, 580px) : 0px) + 140px + (recent.length > 0 ? recent-h + 40px : 0px) + 260px + rows * (card-h + 20px);
 
         // ============ HERO ============
         if root.has-hero: Rectangle {
@@ -249,14 +251,14 @@ export component LibraryView inherits Rectangle {
                 }
 
                 if root.filter >= 9: HorizontalLayout {
-                    x: root.content-w - 560px; y: 84px; width: 560px; height: 30px; spacing: 8px; alignment: end;
+                    x: 0px; y: 124px; width: root.content-w; height: 30px; spacing: 8px; alignment: start;
                     UiInput { width: 240px; height: 30px; placeholder: "Renommer la collection (Entrée)..."; accepted(t) => { root.rename-collection(root.filter - 9, t); self.text = ""; } }
                     UiButton { variant: 2; size: 1; icon: Icons.x; text: "Supprimer la collection"; clicked => { root.delete-collection(root.filter - 9); } }
                 }
 
                 if root.games.length < root.filtered-total: UiButton {
                     x: (root.content-w - self.width) / 2;
-                    y: 134px + root.rows * (root.card-h + 20px) + 4px;
+                    y: root.grid-y + root.rows * (root.card-h + 20px) + 4px;
                     variant: 1; icon: Icons.plus-circle;
                     text: "Afficher plus (" + (root.filtered-total - root.games.length) + ")";
                     clicked => { root.load-more(); }
@@ -264,7 +266,7 @@ export component LibraryView inherits Rectangle {
 
                 for g[i] in root.games: GameCard {
                     x: mod(i, root.cols) * (root.card-w + 20px);
-                    y: 134px + floor(i / root.cols) * (root.card-h + 20px);
+                    y: root.grid-y + floor(i / root.cols) * (root.card-h + 20px);
                     width: root.card-w;
                     game: g;
                     select => { root.open-game(g.id); }
