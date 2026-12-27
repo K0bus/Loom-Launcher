@@ -189,6 +189,7 @@ pub fn apply(a: &AppWindow) {
     ];
     if let Some(p) = &g.install_path { rows.push(kv("Emplacement disque", p.to_string_lossy().to_string())); }
     d.set_cfg_rows(model(rows));
+    d.set_launch_command(ss(launch_command(g)));
 
     let ex = extra().get(&id).cloned().unwrap_or_default();
     d.set_loading(!ex.loaded);
@@ -213,6 +214,21 @@ pub fn apply(a: &AppWindow) {
     let mut all: Vec<&steam::Achievement> = ex.ach.iter().collect();
     all.sort_by_key(|x| !x.unlocked);
     d.set_ach_all(model(all.into_iter().map(row).collect()));
+}
+
+/// Commande de lancement prévue (jamais exécutée ici).
+fn launch_command(g: &Game) -> String {
+    if !g.installed { return String::new(); }
+    match g.platform {
+        Platform::Steam => appid(g).map(|a| steam::plan("rungameid", &a).describe()).unwrap_or_default(),
+        Platform::BattleNet => {
+            let uid = g.id.trim_start_matches("bnet-");
+            match crate::db::open_db().ok().and_then(|c| crate::db::get_battlenet_config(&c).ok()) {
+                Some(c) => crate::battlenet::launcher::plan_battlenet_launch(&c, uid).map(|p| p.describe()).unwrap_or_else(|e| format!("Indisponible : {e}")),
+                None => "Configuration Battle.net absente".into(),
+            }
+        }
+    }
 }
 
 pub fn open(a: &AppWindow, id: &str) {
