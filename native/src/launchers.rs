@@ -116,6 +116,14 @@ pub fn find_ge_proton(env: &Env) -> Vec<String> {
 
 // ---------------- Steam ----------------
 
+/// Le « version » du manifest Steam est un horodatage Unix : on l'affiche comme date de build.
+fn steam_build_label(raw: &str) -> String {
+    match raw.parse::<i64>().ok().filter(|t| *t > 1_000_000_000).and_then(|t| chrono::DateTime::from_timestamp(t, 0)) {
+        Some(d) => format!("build du {}", d.format("%Y-%m-%d")),
+        None => raw.to_string(),
+    }
+}
+
 /// Version du client lue dans `package/steam_client_*.manifest` (ligne `"version" "123"`).
 fn steam_version(roots: &[PathBuf]) -> Option<String> {
     for root in roots {
@@ -125,7 +133,7 @@ fn steam_version(roots: &[PathBuf]) -> Option<String> {
                 let text = fs::read_to_string(pkg.join(&name)).unwrap_or_default();
                 for line in text.lines() {
                     let parts: Vec<&str> = line.split('"').collect();
-                    if parts.len() >= 4 && parts[1] == "version" { return Some(parts[3].to_string()); }
+                    if parts.len() >= 4 && parts[1] == "version" { return Some(steam_build_label(parts[3])); }
                 }
             }
         }
@@ -304,7 +312,7 @@ pub fn performance_hints(env: &Env, statuses: &[LauncherStatus]) -> Vec<String> 
 /// Texte lisible du statut pour l'audit et l'UI.
 pub fn describe(s: &LauncherStatus) -> String {
     let mut out = format!("{:<11} {}  [{}]", s.launcher.label(), if s.installed { "installé" } else { "absent  " }, s.method.label());
-    if let Some(v) = &s.version { out.push_str(&format!(" v{v}")); }
+    if let Some(v) = &s.version { out.push_str(&format!(" {v}")); }
     if let Some(p) = &s.path { out.push_str(&format!("  {}", p.display())); }
     out
 }
@@ -344,7 +352,7 @@ mod tests {
         let s = detect_steam(&e);
         assert!(s.installed);
         assert_eq!(s.method, InstallMethod::NativePackage);
-        assert_eq!(s.version.as_deref(), Some("1700000000"));
+        assert_eq!(s.version.as_deref(), Some("build du 2023-11-14"));
     }
 
     #[test]
