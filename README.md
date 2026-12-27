@@ -20,16 +20,40 @@ Il regroupe la bibliothèque Steam et Battle.net, un studio Minecraft, un gestio
 
 ## Installation
 
-**Fedora** (dépôt COPR, mises à jour via DNF) :
+Les dépôts ci-dessous sont mis à jour à chaque release : `dnf upgrade` / `apt upgrade` suffisent
+ensuite (l'application signale elle-même la commande à lancer quand une nouvelle version existe).
+
+**Fedora / Nobara** (dépôt du projet, ou COPR) :
 
 ```bash
-sudo dnf copr enable k0bus/loom-launcher
+sudo curl -fsSL -o /etc/yum.repos.d/loom-launcher.repo https://k0bus.github.io/Loom-Launcher/loom-launcher.repo
 sudo dnf install loom-launcher
+# ou : sudo dnf copr enable k0bus/loom-launcher && sudo dnf install loom-launcher
+```
+
+**Debian / Ubuntu** :
+
+```bash
+curl -fsSL https://k0bus.github.io/Loom-Launcher/loom-launcher.gpg | sudo tee /usr/share/keyrings/loom-launcher.gpg >/dev/null
+sudo curl -fsSL -o /etc/apt/sources.list.d/loom-launcher.list https://k0bus.github.io/Loom-Launcher/loom-launcher.list
+sudo apt update && sudo apt install loom-launcher
 ```
 
 **Autres distributions** : téléchargez le fichier depuis les
-[releases](https://github.com/K0bus/Loom-Launcher/releases) : `.deb` (Debian/Ubuntu), `.rpm`,
-`.AppImage` (toutes distributions), archive `.tar.gz` portable ou binaire brut.
+[releases](https://github.com/K0bus/Loom-Launcher/releases) : `.AppImage` (toutes distributions),
+archive `.tar.gz` portable ou binaire brut. L'AppImage et le binaire portable **se mettent à jour
+eux-mêmes** (téléchargement vérifié par SHA-256) ; désactivable dans Paramètres.
+
+Mise en place des dépôts (mainteneur) : [packaging/REPOS.md](packaging/REPOS.md).
+
+## Diagnostic
+
+```bash
+LOOM_DRY_RUN=1 loom-launcher --audit   # liste la bibliothèque et la commande de lancement de chaque jeu, sans rien lancer
+loom-launcher --version
+```
+
+Avec `LOOM_DRY_RUN=1`, l'application affiche la commande de lancement au lieu de l'exécuter.
 
 ## Développement
 
@@ -52,11 +76,16 @@ Organisation de `native/` :
 | `src/` | Logique de l'application (pages, paramètres, Steam, IGDB, monitoring, nxm…) |
 | `src/core/` | Cœur métier : base de données, Battle.net, Minecraft, modding, collecte de métriques |
 
+## Feuille de route
+
+Voir [ROADMAP.md](ROADMAP.md) et les [issues](https://github.com/K0bus/Loom-Launcher/issues).
+
 ## Release
 
 Un tag `v*` lance le workflow [Release](.github/workflows/release.yml) : build, paquets `.deb`,
 `.rpm`, `.tar.gz` et `SHA256SUMS`, attachés à une release **en brouillon**. La version du tag doit
-correspondre à celle de `native/Cargo.toml`.
+correspondre à celles de `native/Cargo.toml` et de `packaging/loom-launcher.spec`. Publier la release
+reconstruit les dépôts APT/DNF et lance le build COPR.
 
 ## Licence
 
