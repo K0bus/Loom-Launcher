@@ -3,6 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Ph } from "../components/ph.slint";
 import { UiBadge, UiButton, UiInput } from "../components/ui.slint";
+import { LauncherRow } from "../structs.slint";
 import { SectionTitle, FieldLabel, SectionCard, SubCard, SwitchRow, UiSelect, SecretInput } from "../components/form.slint";
 
 export global Settings {
@@ -48,6 +49,10 @@ export global Settings {
     in-out property <string> igdb-token;
     in-out property <string> igdb-secret;
     in property <bool> igdb-busy;
+    // Lanceurs détectés (lecture seule)
+    in property <[LauncherRow]> launchers;
+    in property <string> launcher-hints;
+    in property <bool> launchers-busy;
     // État
     in property <bool> saved;
 
@@ -60,6 +65,7 @@ export global Settings {
     callback check-update();
     callback install-update();
     callback accent-changed(int);
+    callback detect-launchers();
 }
 
 component PlatformRow inherits Rectangle {
@@ -287,6 +293,34 @@ export component SettingsView inherits Rectangle {
                         description: "Surveille l'intégrité des dossiers de sauvegardes et prépare les synchronisations après chaque session.";
                         checked <=> Settings.auto-sync;
                     }
+                }
+            }
+
+            // ---------- Lanceurs détectés ----------
+            SectionCard {
+                HorizontalLayout {
+                    SectionTitle { glyph: Icons.gamepad; text: "LANCEURS DÉTECTÉS"; size: 14px; horizontal-stretch: 1; }
+                    UiButton { variant: 2; size: 0; icon: Icons.reset; text: Settings.launchers-busy ? "Détection…" : "Détecter"; clicked => { Settings.detect-launchers(); } }
+                }
+                Text { text: "Détection en lecture seule : rien n'est installé ni téléchargé."; font-size: 12px; color: Theme.zinc-400; }
+                for l in Settings.launchers: Rectangle {
+                    background: #18181b66; border-radius: 12px; border-width: 1px; border-color: Theme.border-subtle;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 2px; alignment: center;
+                            Text { text: l.name; font-size: 14px; font-weight: 600; color: Theme.zinc-200; }
+                            Text { text: l.detail; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-500; wrap: word-wrap; }
+                        }
+                        if l.version != "": Text { text: "v" + l.version; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-400; vertical-alignment: center; }
+                        if l.method != "": UiBadge { text: l.method; variant: 0; y: 6px; }
+                        UiBadge { text: l.installed ? "INSTALLÉ" : "ABSENT"; variant: l.installed ? 2 : 4; dot: true; y: 6px; }
+                    }
+                }
+                if Settings.launcher-hints != "": VerticalLayout {
+                    spacing: 6px;
+                    FieldLabel { text: "CONSEILS DE PERFORMANCE"; }
+                    Text { text: Settings.launcher-hints; font-size: 12px; color: Theme.zinc-300; wrap: word-wrap; }
                 }
             }
 

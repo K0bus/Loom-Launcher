@@ -12,6 +12,7 @@ mod detail;
 mod game_config;
 mod igdb;
 mod launch;
+mod launchers;
 mod library;
 mod mcdata;
 mod nxm;
@@ -81,8 +82,21 @@ fn audit() {
         if suspicious { println!("    ⚠ nom non résolu"); }
     }
     let (steam_run, _) = steam::running_app();
+    print_launchers();
     println!("en cours : steam={:?} battlenet={:?}", steam_run, battlenet::launcher::scan_running_battlenet_processes().keys().collect::<Vec<_>>());
     if bad > 0 { println!("{bad} anomalie(s)"); std::process::exit(1); }
+}
+
+/// Section « Launchers » de l'audit : état de chaque lanceur et conseils de performance (lecture seule).
+fn print_launchers() {
+    let env = launchers::Env::system();
+    let statuses = launchers::detect_all_in(&env);
+    println!("Launchers :");
+    for s in &statuses {
+        println!("  {}", launchers::describe(s));
+        for n in &s.notes { println!("      - {n}"); }
+    }
+    for h in launchers::performance_hints(&env, &statuses) { println!("  conseil : {h}"); }
 }
 
 const PAGE_SIZE: usize = 48;

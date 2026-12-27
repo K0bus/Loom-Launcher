@@ -70,6 +70,9 @@ Contributors are often playing while they work, so **tests and audits must never
   ```
 
   With `LOOM_DRY_RUN=1` the launch commands are resolved and reported but never spawned.
+  The audit also prints a `Launchers` section (detected Steam / Battle.net / Epic / GOG and
+  performance hints). Detection lives in `native/src/launchers.rs`: pure functions over an injectable
+  `Env` (home, PATH dirs), tested against temp-dir fixtures; it never installs or runs anything.
 
 ## Commits
 
