@@ -9,6 +9,9 @@ use sysinfo::{
 };
 
 use super::models::*;
+/// (temp. cœur, hotspot, VRAM, ventilateur RPM, ventilateur %, puissance W) lus dans hwmon.
+type DrmHwmon = (Option<f32>, Option<f32>, Option<f32>, Option<u32>, Option<u32>, Option<f32>);
+
 
 pub struct SystemMetricsCollector {
     sys: System,
@@ -124,7 +127,7 @@ impl SystemMetricsCollector {
             None
         };
 
-        let network_interfaces = self.networks.iter().map(|(k, _)| k.clone()).collect();
+        let network_interfaces = self.networks.keys().cloned().collect();
 
         SystemSummary {
             os_name,
@@ -411,7 +414,7 @@ impl SystemMetricsCollector {
         None
     }
 
-    fn read_drm_hwmon(dev_path: &Path) -> (Option<f32>, Option<f32>, Option<f32>, Option<u32>, Option<u32>, Option<f32>) {
+    fn read_drm_hwmon(dev_path: &Path) -> DrmHwmon {
         let mut core_temp = None;
         let mut hotspot_temp = None;
         let mut vram_temp = None;
@@ -759,6 +762,7 @@ impl SystemMetricsCollector {
         None
     }
 
+    #[allow(clippy::too_many_arguments)] // agrège des relevés indépendants ; une struct d'entrée n'apporterait rien
     fn collect_primary_network_details(
         iface_name: &str,
         is_wireless: bool,
@@ -866,11 +870,10 @@ impl SystemMetricsCollector {
                                     dns_servers.push(v.to_string());
                                 }
                             }
-                            k if k.starts_with("IP6.ADDRESS") => {
-                                if ipv6_address.is_none() {
+                            k if k.starts_with("IP6.ADDRESS")
+                                && ipv6_address.is_none() => {
                                     ipv6_address = Some(v.to_string());
                                 }
-                            }
                             _ => {}
                         }
                     }

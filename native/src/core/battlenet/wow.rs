@@ -98,14 +98,11 @@ pub fn resolve_wow_root_dir() -> Option<PathBuf> {
     candidate_roots.push(home.join(".local/share/bottles/bottles/Battle-net/drive_c/Program Files (x86)/World of Warcraft"));
     candidate_roots.push(home.join(".local/share/loom/prefixes/battlenet/drive_c/Program Files (x86)/World of Warcraft"));
 
-    for c in candidate_roots {
-        if c.is_dir() {
-            return Some(c);
-        }
-    }
-
-    None
+    candidate_roots.into_iter().find(|c| c.is_dir())
 }
+
+/// Métadonnées d'un personnage lues dans les SavedVariables.
+type CharMeta = (Option<String>, Option<u32>, Option<String>, Option<String>, Option<String>);
 
 /// Scans World of Warcraft editions/instances (Forever, Retail, Classic, Classic Era)
 pub fn scan_wow_instances_impl() -> Vec<WowInstanceRecord> {
@@ -406,10 +403,10 @@ fn load_wowup_mappings(instance_path: &Path) -> HashMap<String, WowUpAddonEntry>
     mapping
 }
 
-fn pick_best_curseforge_file<'a>(
-    files: &'a [serde_json::Value],
+fn pick_best_curseforge_file(
+    files: &[serde_json::Value],
     target_type_id: Option<i64>,
-) -> Option<&'a serde_json::Value> {
+) -> Option<&serde_json::Value> {
     if files.is_empty() {
         return None;
     }
@@ -1090,10 +1087,7 @@ pub async fn get_wow_addons_impl(
                 // Match via Underscore prefix
                 let p_lower = p_name.to_lowercase();
                 let c_lower = child_name.to_lowercase();
-                if c_lower.starts_with(&format!("{}_", p_lower)) {
-                    return true;
-                }
-                false
+                c_lower.starts_with(&format!("{}_", p_lower))
             })
             .copied();
 
@@ -1153,7 +1147,7 @@ pub async fn get_wow_addons_impl(
     }
 
     // Tri alphabétique final par titre
-    final_addons.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    final_addons.sort_by_key(|a| a.title.to_lowercase());
 
     Ok(final_addons)
 }
@@ -1476,7 +1470,7 @@ pub fn get_wow_characters_impl(instance_path: &str) -> Vec<WowCharacterRecord> {
         }
 
         // Cache metadata extracted from SavedVariables
-        let mut char_meta_map: HashMap<String, (Option<String>, Option<u32>, Option<String>, Option<String>, Option<String>)> = HashMap::new();
+        let mut char_meta_map: HashMap<String, CharMeta> = HashMap::new();
 
         // 1. Inspect BtWQuests.lua
         let btw_file = acc_path.join("SavedVariables").join("BtWQuests.lua");
