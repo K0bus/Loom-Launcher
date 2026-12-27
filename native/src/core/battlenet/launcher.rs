@@ -313,15 +313,30 @@ pub fn battlenet_launch_code(product_uid: &str) -> String {
     code.to_string()
 }
 
-/// Launches a Battle.net game delegated to the Battle.net launcher client inside the Wine prefix.
-/// Formula: WINEPREFIX="<path>" [gamemoderun] [mangohud] <runner_bin> "<path_to_Battle.net.exe>" --exec="launch <game_uid>"
-pub async fn launch_battlenet_game(
-    _state: &BattleNetLauncherState,
-    product_uid: &str,
-) -> Result<(), String> {
-    let conn = db::open_db().map_err(|e| e.to_string())?;
-    let config = db::get_battlenet_config(&conn).map_err(|e| e.to_string())?;
+/// Fully resolved Battle.net launch command (nothing is executed when it is built).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaunchPlan {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
 
+impl LaunchPlan {
+    /// Human readable one-liner, used by the dry-run mode and the audit command.
+    pub fn describe(&self) -> String {
+        let env: Vec<String> = self.env.iter().filter(|(k, _)| k == "WINEPREFIX").map(|(k, v)| format!("{k}={v:?}")).collect();
+        format!("{} {} {}", env.join(" "), self.program, self.args.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(" ")).trim().to_string()
+    }
+}
+
+/// True when `LOOM_DRY_RUN=1`: launchers print what they would run instead of spawning anything.
+pub fn dry_run() -> bool {
+    std::env::var("LOOM_DRY_RUN").map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false)
+}
+
+/// Builds the command that launches `product_uid` through the Battle.net client inside the Wine prefix.
+/// Formula: WINEPREFIX="<path>" [gamemoderun] [mangohud] <runner_bin> "<path_to_Battle.net.exe>" --exec="launch <code>"
+pub fn plan_battlenet_launch(config: &BattleNetConfigRecord, product_uid: &str) -> Result<LaunchPlan, String> {
     let prefix_path = PathBuf::from(&config.wine_prefix_path);
     if !prefix_path.exists() {
         return Err(format!(
@@ -330,15 +345,9 @@ pub async fn launch_battlenet_game(
         ));
     }
 
-    let bnet_exe = resolve_battlenet_executable(&config)?;
+    let bnet_exe = resolve_battlenet_executable(config)?;
     let runner_bin = resolve_battlenet_runner(&prefix_path, &config.runner_executable);
 
-    println!(
-        "[Loom::BattleNet] Lancement du jeu '{}' via Battle.net dans le préfixe '{}'",
-        product_uid, config.wine_prefix_path
-    );
-
-    // Build command with wrappers
     let has_gamemode = config.enable_gamemode && binary_exists_in_path("gamemoderun");
     let has_mangohud = config.enable_mangohud && binary_exists_in_path("mangohud");
 
@@ -359,32 +368,50 @@ pub async fn launch_battlenet_game(
     }
 
     cmd_args.push(bnet_exe.to_string_lossy().to_string());
-
-    ensure_battlenet_minimized_config(&prefix_path);
-    let is_running = is_battlenet_running();
-    if !is_running {
+    if !is_battlenet_running() {
         cmd_args.push("--autostarted".to_string());
     }
-
     cmd_args.push(format!("--exec=launch {}", battlenet_launch_code(product_uid)));
 
-    let mut command = Command::new(&root_binary);
-    command.args(&cmd_args);
-
-    // Set standard environment variables (silence noisy Wine/VKD3D fixmes and avoid forced experimental DXR)
-    command.env("WINEPREFIX", &config.wine_prefix_path);
-    command.env("WINEARCH", "win64");
-    command.env("DXVK_ASYNC", "1");
-    command.env("WINEDEBUG", "-all");
-    command.env("VKD3D_DEBUG", "none");
-
-    // Apply custom user-defined env vars
+    let mut env = vec![
+        ("WINEPREFIX".to_string(), config.wine_prefix_path.clone()),
+        ("WINEARCH".to_string(), "win64".to_string()),
+        ("DXVK_ASYNC".to_string(), "1".to_string()),
+        ("WINEDEBUG".to_string(), "-all".to_string()),
+        ("VKD3D_DEBUG".to_string(), "none".to_string()),
+    ];
     if let Some(ref custom_json) = config.custom_env_vars {
         if let Ok(parsed) = serde_json::from_str::<HashMap<String, String>>(custom_json) {
-            for (k, v) in parsed {
-                command.env(k, v);
-            }
+            env.extend(parsed);
         }
+    }
+    Ok(LaunchPlan { program: root_binary, args: cmd_args, env })
+}
+
+/// Launches a Battle.net game delegated to the Battle.net launcher client inside the Wine prefix.
+pub async fn launch_battlenet_game(
+    _state: &BattleNetLauncherState,
+    product_uid: &str,
+) -> Result<(), String> {
+    let conn = db::open_db().map_err(|e| e.to_string())?;
+    let config = db::get_battlenet_config(&conn).map_err(|e| e.to_string())?;
+    let plan = plan_battlenet_launch(&config, product_uid)?;
+
+    if dry_run() {
+        println!("[Loom::BattleNet][dry-run] {}", plan.describe());
+        return Ok(());
+    }
+
+    println!(
+        "[Loom::BattleNet] Lancement du jeu '{}' via Battle.net dans le préfixe '{}'",
+        product_uid, config.wine_prefix_path
+    );
+    ensure_battlenet_minimized_config(&PathBuf::from(&config.wine_prefix_path));
+
+    let mut command = Command::new(&plan.program);
+    command.args(&plan.args);
+    for (k, v) in &plan.env {
+        command.env(k, v);
     }
 
     // Redirect stdout/stderr to a dedicated log file to avoid terminal spam and thread assertion leaks
@@ -471,6 +498,43 @@ mod tests {
         assert_eq!(battlenet_launch_code("w3"), "W3");
         assert_eq!(battlenet_launch_code("hs"), "WTCG");
         assert_eq!(battlenet_launch_code("unknown_uid"), "unknown_uid");
+    }
+
+    fn fake_config(prefix: &Path) -> BattleNetConfigRecord {
+        BattleNetConfigRecord {
+            id: "default".into(),
+            wine_prefix_path: prefix.to_string_lossy().to_string(),
+            runner_executable: "/opt/wine/bin/wine".into(),
+            battlenet_exe_path: String::new(),
+            enable_gamemode: false,
+            enable_mangohud: false,
+            custom_env_vars: Some(r#"{"FOO":"bar"}"#.into()),
+        }
+    }
+
+    #[test]
+    fn launch_plan_is_built_without_spawning_anything() {
+        let d = std::env::temp_dir().join(format!("loom-bnet-plan-{}", std::process::id()));
+        let exe = d.join("drive_c/Program Files (x86)/Battle.net/Battle.net.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        let plan = plan_battlenet_launch(&fake_config(&d), "wowf").unwrap();
+        assert_eq!(plan.program, "/opt/wine/bin/wine");
+        assert!(plan.args.contains(&"--exec=launch WoWF".to_string()));
+        assert!(plan.args.iter().any(|a| a.ends_with("Battle.net.exe")));
+        assert!(plan.env.contains(&("WINEPREFIX".to_string(), d.to_string_lossy().to_string())));
+        assert!(plan.env.contains(&("FOO".to_string(), "bar".to_string())));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn launch_plan_reports_missing_prefix_and_client() {
+        let missing = std::env::temp_dir().join("loom-definitely-missing-prefix");
+        assert!(plan_battlenet_launch(&fake_config(&missing), "wow").unwrap_err().contains("préfixe"));
+        let d = std::env::temp_dir().join(format!("loom-bnet-noexe-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(plan_battlenet_launch(&fake_config(&d), "wow").unwrap_err().contains("introuvable"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
