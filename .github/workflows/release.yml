@@ -95,7 +95,7 @@ jobs:
           echo "--- release notes ---"; cat RELEASE_NOTES.md
           echo "--- files ---"; ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: loom-launcher-packages
           path: out/*
