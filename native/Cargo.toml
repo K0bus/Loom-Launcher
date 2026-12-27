@@ -32,6 +32,7 @@ walkdir = "2"
 flate2 = "1.0"
 tar = "0.4"
 async-trait = "0.1"
+sha2 = "0.10"
 
 [build-dependencies]
 slint-build = "1.8"
