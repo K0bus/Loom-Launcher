@@ -68,6 +68,8 @@ cargo test --locked     # tests
 
 Sur NVIDIA/Wayland, préfixer avec `__NV_DISABLE_EXPLICIT_SYNC=1` si l'affichage pose problème.
 
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour contribuer (en anglais).
+
 Organisation de `native/` :
 
 | Chemin | Rôle |
