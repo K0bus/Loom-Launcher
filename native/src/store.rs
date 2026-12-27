@@ -45,7 +45,7 @@ impl Registry {
 /// Boutiques de l'application (Steam puis Battle.net).
 pub fn stores() -> &'static Registry {
     static REG: OnceLock<Registry> = OnceLock::new();
-    REG.get_or_init(|| Registry::new(vec![Box::new(SteamStore), Box::new(BattleNetStore::new()), Box::new(crate::epic::EpicStore::new())]))
+    REG.get_or_init(|| Registry::new(vec![Box::new(SteamStore), Box::new(BattleNetStore::new()), Box::new(crate::epic::EpicStore::new()), Box::new(crate::gog::GogStore)]))
 }
 
 // ---------------- Steam ----------------
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn default_registry_has_steam_then_battlenet() {
         let p: Vec<Platform> = stores().all().map(|s| s.platform()).collect();
-        assert_eq!(p, vec![Platform::Steam, Platform::BattleNet, Platform::Epic]);
+        assert_eq!(p, vec![Platform::Steam, Platform::BattleNet, Platform::Epic, Platform::Gog]);
     }
 
     #[tokio::test]
