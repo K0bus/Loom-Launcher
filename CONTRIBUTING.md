@@ -18,6 +18,7 @@ Application logic, wired to the Slint globals.
 | `main.rs` | Entry point, window setup, tray, wiring of every page |
 | `library.rs` | Unified library model, persisted favorites, dispatch of actions to stores |
 | `store.rs` | `Store` trait (scan, launch plan, running detection, install/uninstall/stop), `SteamStore`, `BattleNetStore` and the registry; add a store by implementing the trait |
+| `gog.rs` | `GogStore`: GOG library from Heroic (Flatpak/native) and Minigalaxy, injectable roots for tests, start.sh or `heroic://launch/<id>` launch plans |
 | `steam.rs` | Local Steam library scan, running game detection, launch, stop, install, uninstall |
 | `battlenet.rs` | Mounts the Battle.net modules of `core/battlenet` |
 | `detail.rs` | Game detail page: Steam metadata, news, achievements |

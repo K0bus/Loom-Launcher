@@ -11,6 +11,7 @@ mod images;
 mod accounts;
 mod detail;
 mod game_config;
+mod gog;
 mod igdb;
 mod installer;
 mod launch;
