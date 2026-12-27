@@ -157,6 +157,29 @@ pub async fn apply(client: &reqwest::Client, rel: &Release, kind: &InstallKind) 
     Ok(rel.version().to_string())
 }
 
+/// Libellé lisible du mode d'installation détecté.
+pub fn kind_label(kind: &InstallKind) -> &'static str {
+    match kind {
+        InstallKind::Package => "Paquet système (dnf / apt)",
+        InstallKind::AppImage(_) => "AppImage",
+        InstallKind::Portable(_) => "Binaire portable",
+    }
+}
+
+/// Premières lignes utiles des notes de version (titres Markdown et lignes vides ignorés,
+/// puces conservées), tronquées à `max_lines` lignes et `max_chars` caractères.
+pub fn notes_excerpt(body: &str, max_lines: usize, max_chars: usize) -> String {
+    let mut out = String::new();
+    for l in body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).take(max_lines) {
+        if !out.is_empty() { out.push('\n'); }
+        out.push_str(l);
+    }
+    if out.chars().count() > max_chars {
+        out = out.chars().take(max_chars).collect::<String>().trim_end().to_string() + "…";
+    }
+    out
+}
+
 // ---- Cadence : au plus une vérification par jour ----
 
 fn stamp_path() -> PathBuf {
@@ -209,6 +232,21 @@ mod tests {
         assert_eq!(pick_asset(&r, &InstallKind::AppImage("/a".into())).unwrap().name, "Loom_Launcher-0.3.0-x86_64.AppImage");
         assert_eq!(pick_asset(&r, &InstallKind::Portable("/a".into())).unwrap().name, "loom-launcher-0.3.0-linux-x86_64");
         assert!(pick_asset(&r, &InstallKind::Package).is_none());
+    }
+
+    #[test]
+    fn kind_labels() {
+        assert_eq!(kind_label(&InstallKind::AppImage("/a".into())), "AppImage");
+        assert!(kind_label(&InstallKind::Package).contains("dnf"));
+        assert_eq!(kind_label(&InstallKind::Portable("/a".into())), "Binaire portable");
+    }
+
+    #[test]
+    fn notes_excerpt_skips_headings_and_truncates() {
+        let body = "## Changelog\n\n- one\n- two\n\n### Fixes\n- three\n- four";
+        assert_eq!(notes_excerpt(body, 3, 100), "- one\n- two\n- three");
+        assert_eq!(notes_excerpt("", 5, 100), "");
+        assert_eq!(notes_excerpt("abcdefghij", 5, 4), "abcd…");
     }
 
     #[test]

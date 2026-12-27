@@ -1,6 +1,6 @@
 //! Câblage des pages Paramètres et Comptes (globals Slint `Settings` / `Accounts`).
 
-use crate::{accounts, ctx, images, library, mc_auth, reload, settings, toast, AppWindow};
+use crate::{accounts, ctx, images, library, mc_auth, reload, settings, toast, update, AppWindow};
 use crate::{Accounts, ListRow, Settings, Theme};
 use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use std::sync::{Mutex, OnceLock};
@@ -73,6 +73,26 @@ fn push_settings(app: &AppWindow, s: &settings::AppSettings) {
     g.set_sys_display(i.display.into());
     g.set_sys_kernel(i.kernel.into());
     g.set_sys_ram(i.ram.into());
+    g.set_upd_method(update::kind_label(&update::current_install_kind()).into());
+}
+
+/// Dernière release plus récente connue (vérification manuelle ou quotidienne), pour le bouton « Installer ».
+static PENDING_UPDATE: Mutex<Option<update::Release>> = Mutex::new(None);
+
+/// Affiche dans les Paramètres une release plus récente que la version en cours.
+pub fn publish_update(rel: update::Release) {
+    let kind = update::current_install_kind();
+    let latest = rel.version().to_string();
+    let notes = update::notes_excerpt(&rel.body, 8, 600);
+    *PENDING_UPDATE.lock().unwrap() = Some(rel);
+    with_app(move |a| {
+        let g = a.global::<Settings>();
+        g.set_upd_latest(latest.into());
+        g.set_upd_notes(notes.into());
+        g.set_upd_hint(update::package_hint().into());
+        g.set_upd_can_install(kind != update::InstallKind::Package);
+        g.set_upd_state(3);
+    });
 }
 
 fn pull_settings(app: &AppWindow) -> settings::AppSettings {
@@ -174,6 +194,38 @@ fn wire_settings(app: &AppWindow) {
             Ok(_) => toast("Notification de bureau envoyée !", 1),
             Err(e) => toast(e, 2),
         }
+    });
+
+    g.on_check_update(|| {
+        with_app(|a| a.global::<Settings>().set_upd_state(1));
+        ctx().rt.spawn(async {
+            let now = chrono::Utc::now().timestamp();
+            match update::check(&ctx().client).await {
+                Ok(None) => { update::mark_checked(now); with_app(|a| a.global::<Settings>().set_upd_state(2)); }
+                Ok(Some(rel)) => { update::mark_checked(now); publish_update(rel); }
+                Err(e) => with_app(move |a| {
+                    let g = a.global::<Settings>();
+                    g.set_upd_error(format!("Vérification impossible : {e}").into());
+                    g.set_upd_state(4);
+                }),
+            }
+        });
+    });
+
+    g.on_install_update(|| {
+        let Some(rel) = PENDING_UPDATE.lock().unwrap().clone() else { return };
+        with_app(|a| a.global::<Settings>().set_upd_state(5));
+        ctx().rt.spawn(async move {
+            let kind = update::current_install_kind();
+            match update::apply(&ctx().client, &rel, &kind).await {
+                Ok(v) => { with_app(|a| a.global::<Settings>().set_upd_state(6)); toast(format!("Loom {v} installé : redémarrez l'application"), 1); }
+                Err(e) => with_app(move |a| {
+                    let g = a.global::<Settings>();
+                    g.set_upd_error(format!("Mise à jour impossible : {e}").into());
+                    g.set_upd_state(4);
+                }),
+            }
+        });
     });
 
     let w = app.as_weak();

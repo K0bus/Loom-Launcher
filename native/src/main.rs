@@ -332,6 +332,7 @@ fn check_for_updates() {
             Ok(Some(rel)) => {
                 update::mark_checked(now);
                 let kind = update::current_install_kind();
+                pages::publish_update(rel.clone());
                 if kind == update::InstallKind::Package {
                     toast(format!("Loom {} disponible : {}", rel.version(), update::package_hint()), 0);
                 } else {
