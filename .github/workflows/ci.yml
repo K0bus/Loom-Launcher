@@ -9,6 +9,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
     name: cargo test
@@ -28,9 +34,61 @@ jobs:
             libssl-dev libdbus-1-dev
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
 
       - name: Tests unitaires et d'intégration
         run: cargo test --locked
+
+      # Informatif pour l'instant (dette existante) : à rendre bloquant quand le code est propre
+      - name: Clippy
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  commits:
+    name: Conventional commits
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Le changelog (git-cliff) est généré depuis les messages de commit
+      - name: Check commit subjects
+        run: |
+          re='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9_.,/-]+\))?!?: .+'
+          bad=0
+          for c in $(git rev-list --no-merges "origin/${{ github.base_ref }}..HEAD"); do
+            s="$(git log -1 --format=%s "$c")"
+            echo "$s" | grep -Eq "$re" || { echo "::error::Not a conventional commit: $s"; bad=1; }
+          done
+          exit $bad
+
+  packaging:
+    name: Packaging lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends desktop-file-utils shellcheck rpmlint
+      - name: .desktop file
+        run: desktop-file-validate packaging/loom-launcher.desktop
+      - name: Shell scripts
+        run: shellcheck packaging/*.sh
+      - name: Spec file (informational)
+        continue-on-error: true
+        run: rpmlint packaging/loom-launcher.spec
+
+  versions:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Spec version matches Cargo.toml
+        run: |
+          c="$(grep -m1 '^version' native/Cargo.toml | cut -d'"' -f2)"
+          s="$(awk '/^Version:/ {print $2; exit}' packaging/loom-launcher.spec)"
+          [ "$c" = "$s" ] || { echo "::error::Cargo.toml=$c but spec=$s"; exit 1; }

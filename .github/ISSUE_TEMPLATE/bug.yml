@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work
+labels: ["type: bug", "status: needs-triage"]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: "What happened?", description: "Expected vs actual behaviour" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Loom version, placeholder: "loom-launcher --version" }
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options: [dnf (COPR / repo), apt, AppImage, tar.gz / binary, built from source]
+  - type: input
+    id: distro
+    attributes: { label: Distribution & desktop, placeholder: "Fedora 42 KDE Wayland" }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / audit output
+      description: "Output of `LOOM_DRY_RUN=1 loom-launcher --audit` is very useful for library or launch issues"
+      render: shell

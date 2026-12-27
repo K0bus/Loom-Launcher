@@ -1,0 +1,17 @@
+- { name: "type: bug", color: d73a4a, description: Something is broken }
+- { name: "type: feature", color: 0e8a16, description: New capability }
+- { name: "type: chore", color: cfd3d7, description: Maintenance, CI, refactor }
+- { name: "type: docs", color: 0075ca, description: Documentation }
+- { name: "area: library", color: 5319e7, description: Library, names, covers, matching }
+- { name: "area: launch", color: 5319e7, description: Game launching (Steam, Battle.net, Wine) }
+- { name: "area: updates", color: 5319e7, description: Auto-update and package repositories }
+- { name: "area: packaging", color: 5319e7, description: deb, rpm, AppImage, COPR }
+- { name: "area: ui", color: 5319e7, description: Slint interface }
+- { name: "area: modding", color: 5319e7, description: Bethesda, Nexus, Minecraft mods }
+- { name: "area: ci", color: 5319e7, description: GitHub Actions }
+- { name: "platform: epic", color: fbca04, description: Epic Games Store support }
+- { name: "platform: gog", color: fbca04, description: GOG support }
+- { name: "platform: xbox", color: fbca04, description: Xbox / Game Pass support }
+- { name: "status: needs-triage", color: ededed, description: To be reviewed }
+- { name: "good first issue", color: 7057ff, description: Good for newcomers }
+- { name: "priority: high", color: b60205, description: Do first }

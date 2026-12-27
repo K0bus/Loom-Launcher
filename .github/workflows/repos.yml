@@ -1,0 +1,78 @@
+name: Package repositories
+
+# Publishes the APT and RPM repositories on GitHub Pages (branch gh-pages) each time a release is
+# PUBLISHED, so that `apt upgrade` / `dnf upgrade` deliver new versions (auto-update).
+# Optional secrets: REPO_GPG_PRIVATE_KEY (ASCII-armored) and REPO_GPG_PASSPHRASE. Without a key the
+# repositories are published unsigned. See packaging/REPOS.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.2)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: repos
+  cancel-in-progress: false
+
+jobs:
+  repos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils createrepo-c gnupg
+
+      - name: Download release packages
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p pkgs
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -p '*.rpm' -D pkgs
+          ls -l pkgs
+
+      - name: Import signing key
+        id: gpg
+        env:
+          KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" | gpg --batch --import
+            echo "id=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::REPO_GPG_PRIVATE_KEY is not set: repositories will be unsigned"
+            echo "id=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out gh-pages (or start it)
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" site
+          else
+            mkdir site && git -C site init -b gh-pages
+            git -C site remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+
+      - name: Build repositories
+        env:
+          GPG_KEY_ID: ${{ steps.gpg.outputs.id }}
+          GPG_PASSPHRASE: ${{ secrets.REPO_GPG_PASSPHRASE }}
+        run: packaging/build-repos.sh site pkgs
+
+      - name: Publish
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "nothing to publish"; exit 0; }
+          git commit -m "repos: publish ${{ github.event.release.tag_name || inputs.tag }}"
+          git push origin gh-pages
