@@ -580,6 +580,8 @@ fn main() {
         app.window().set_size(slint::PhysicalSize::new(w, h));
     }
     if let Some(p) = std::env::var("LOOM_START_PAGE").ok().and_then(|v| v.parse::<i32>().ok()) { app.set_page(p); }
+    // LOOM_START_SCROLL=700 : défilement initial de la bibliothèque, en pixels (captures CI)
+    if let Some(y) = std::env::var("LOOM_START_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) { app.set_library_start_scroll(y); }
     // LOOM_START_FILTER=9 : filtre initial de la bibliothèque (9 = première collection)
     if let Some(f) = std::env::var("LOOM_START_FILTER").ok().and_then(|v| v.parse::<i32>().ok()) { app.set_filter(f); }
 
