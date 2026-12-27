@@ -730,7 +730,7 @@ pub fn get_battlenet_games(conn: &Connection) -> Result<Vec<BattleNetGameRecord>
             is_external: ext == 1,
             is_installed: inst == 1,
             last_played: row.get(7)?,
-            playtime_seconds: row.get(8)?,
+            playtime_seconds: row.get::<_, i64>(8)?.max(0) as u64,
         })
     })?;
     rows.collect()
@@ -754,7 +754,7 @@ pub fn get_battlenet_game(conn: &Connection, product_uid: &str) -> Result<Option
             is_external: ext == 1,
             is_installed: inst == 1,
             last_played: row.get(7)?,
-            playtime_seconds: row.get(8)?,
+            playtime_seconds: row.get::<_, i64>(8)?.max(0) as u64,
         }))
     } else {
         Ok(None)
@@ -774,7 +774,7 @@ pub fn insert_or_replace_battlenet_game(conn: &Connection, game: &BattleNetGameR
             if game.is_external { 1 } else { 0 },
             if game.is_installed { 1 } else { 0 },
             game.last_played,
-            game.playtime_seconds
+            game.playtime_seconds as i64
         ],
     )?;
     Ok(())
@@ -792,12 +792,12 @@ pub fn update_battlenet_game_playtime(conn: &Connection, product_uid: &str, delt
     if let Some(ts) = last_played {
         conn.execute(
             "UPDATE battlenet_games SET playtime_seconds = playtime_seconds + ?1, last_played = ?2 WHERE product_uid = ?3",
-            params![delta_seconds, ts, product_uid],
+            params![delta_seconds as i64, ts, product_uid],
         )?;
     } else {
         conn.execute(
             "UPDATE battlenet_games SET playtime_seconds = playtime_seconds + ?1 WHERE product_uid = ?2",
-            params![delta_seconds, product_uid],
+            params![delta_seconds as i64, product_uid],
         )?;
     }
     Ok(())

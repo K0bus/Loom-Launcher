@@ -69,7 +69,7 @@ impl ModpackInstaller {
         // 3. Extract overrides/ folder
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-            let entry_name = entry.name().to_string();
+            let entry_name = entry.name().map(|n| n.to_string()).unwrap_or_default();
 
             if entry_name.starts_with("overrides/") && !entry.is_dir() {
                 let rel_path = entry_name.trim_start_matches("overrides/");
@@ -220,7 +220,7 @@ impl ModpackInstaller {
         // 3. Extract overrides/ folder
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-            let entry_name = entry.name().to_string();
+            let entry_name = entry.name().map(|n| n.to_string()).unwrap_or_default();
 
             if entry_name.starts_with("overrides/") && !entry.is_dir() {
                 let rel_path = entry_name.trim_start_matches("overrides/");
