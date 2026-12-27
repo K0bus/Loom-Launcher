@@ -190,6 +190,16 @@ fn wire_settings(app: &AppWindow) {
     });
 
     g.on_detect_launchers(refresh_launchers);
+    g.on_simulate_install(|name| {
+        let name = name.to_string();
+        ctx().rt.spawn(async move {
+            let text = tokio::task::spawn_blocking(move || {
+                let target = crate::launchers::Launcher::from_label(&name).map(|l| vec![l]).unwrap_or_default();
+                crate::installer::render_for(&target)
+            }).await.unwrap_or_else(|e| format!("Simulation impossible : {e}"));
+            with_app(move |a| a.global::<Settings>().set_install_plan(text.into()));
+        });
+    });
 
     g.on_test_notification(|| {
         match settings::notify("Loom Launcher", "Test réussi : Les notifications de bureau sont pleinement opérationnelles !") {

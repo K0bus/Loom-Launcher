@@ -11,6 +11,7 @@ mod accounts;
 mod detail;
 mod game_config;
 mod igdb;
+mod installer;
 mod launch;
 mod launchers;
 mod library;
@@ -501,6 +502,15 @@ async fn poll_loop() {
 
 fn main() {
     if std::env::args().any(|a| a == "--audit") { audit(); return; }
+    if let Some(i) = std::env::args().position(|a| a == "--plan-install") {
+        // Simulation pure : affiche le plan, aucun effet de bord.
+        let target = std::env::args().nth(i + 1).unwrap_or_else(|| "all".into());
+        match installer::parse_target(&target) {
+            Ok(t) => println!("{}", installer::render_for(&t)),
+            Err(e) => { eprintln!("{e}"); std::process::exit(2); }
+        }
+        return;
+    }
     if std::env::args().any(|a| a == "--version" || a == "-V") { println!("loom-launcher {}", update::CURRENT); return; }
     // Instance unique : un lien nxm:// (ou un second lancement) est transmis à l'instance déjà ouverte
     let nxm_uris = nxm::uris_from_args();
