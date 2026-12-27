@@ -20,7 +20,9 @@ mod monitoring;
 mod pages;
 mod settings;
 mod steam;
+mod steam_names;
 mod studio;
+mod update;
 #[allow(dead_code, unused_imports)]
 #[path = "core/minecraft/mod.rs"]
 mod minecraft;
@@ -46,6 +48,41 @@ pub fn open_url_in_default_browser(url: &str) -> Result<(), String> {
         return Err("URL invalide: le protocole doit être http, https, steam ou mailto".into());
     }
     open::that_detached(u).map_err(|e| e.to_string())
+}
+
+/// `LOOM_DRY_RUN=1` : les lanceurs affichent leur commande au lieu de l'exécuter.
+pub fn core_dry_run() -> bool { battlenet::launcher::dry_run() }
+
+/// `loom-launcher --audit` : liste la bibliothèque et, pour chaque jeu, la commande de lancement
+/// prévue — sans rien lancer (utile quand on est déjà en jeu, et pour diagnostiquer les noms).
+fn audit() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime tokio");
+    let mut games = rt.block_on(library::load_all());
+    // Complète les noms manquants via la boutique Steam (mis en cache), puis recharge
+    let ids: Vec<String> = games.iter().filter(|g| g.platform == Platform::Steam && !g.installed).filter_map(|g| g.id.strip_prefix("steam-").map(String::from)).collect();
+    let client = reqwest::Client::builder().user_agent("LoomLauncher/0.1").timeout(Duration::from_secs(20)).build().expect("client http");
+    if rt.block_on(steam_names::resolve(&client, &ids)) > 0 { games = rt.block_on(library::load_all()); }
+    let cfg = db::open_db().ok().and_then(|c| db::get_battlenet_config(&c).ok());
+    println!("{} jeux ({} installés)", games.len(), games.iter().filter(|g| g.installed).count());
+    let mut bad = 0;
+    for g in &games {
+        let plan = match (g.platform, g.installed) {
+            (_, false) => "(non installé)".to_string(),
+            (Platform::Steam, true) => steam::plan("rungameid", g.id.trim_start_matches("steam-")),
+            (Platform::BattleNet, true) => match cfg.as_ref().map(|c| battlenet::launcher::plan_battlenet_launch(c, g.id.trim_start_matches("bnet-"))) {
+                Some(Ok(p)) => p.describe(),
+                Some(Err(e)) => { bad += 1; format!("ERREUR : {e}") }
+                None => { bad += 1; "ERREUR : configuration Battle.net absente".to_string() }
+            },
+        };
+        let suspicious = steam_names::is_placeholder(&g.title) || g.title.trim().is_empty();
+        if suspicious { bad += 1; }
+        println!("{:<22} {:<9} {} {:<46} {}", g.id, g.platform_label(), if g.installed { "●" } else { "○" }, g.title, plan);
+        if suspicious { println!("    ⚠ nom non résolu"); }
+    }
+    let (steam_run, _) = steam::running_app();
+    println!("en cours : steam={:?} battlenet={:?}", steam_run, battlenet::launcher::scan_running_battlenet_processes().keys().collect::<Vec<_>>());
+    if bad > 0 { println!("{bad} anomalie(s)"); std::process::exit(1); }
 }
 
 const PAGE_SIZE: usize = 48;
@@ -257,6 +294,16 @@ fn spawn_cover_downloads(games: &[Game]) {
     }
 }
 
+/// Noms des jeux Steam non installés (boutique Steam, sans identifiants requis), puis rechargement.
+fn resolve_steam_names(games: &[Game]) {
+    let ids: Vec<String> = games.iter().filter(|g| g.platform == Platform::Steam && !g.installed).filter_map(|g| g.id.strip_prefix("steam-").map(String::from)).collect();
+    if ids.is_empty() { return; }
+    ctx().rt.spawn(async move {
+        let n = steam_names::resolve(&ctx().client, &ids).await;
+        if n > 0 { eprintln!("[steam] {n} noms résolus"); reload(); }
+    });
+}
+
 fn enrich_igdb(games: &[Game]) {
     static DONE: AtomicBool = AtomicBool::new(false);
     if DONE.swap(true, Ordering::Relaxed) || !igdb::is_configured() { return; }
@@ -273,6 +320,32 @@ fn enrich_igdb(games: &[Game]) {
     });
 }
 
+/// Vérifie (au plus une fois par jour) qu'une version plus récente existe ; l'applique seule pour
+/// l'AppImage / le binaire portable, ou indique la commande dnf/apt pour une installation par paquet.
+fn check_for_updates() {
+    if !settings::load().check_updates { return; }
+    let now = chrono::Utc::now().timestamp();
+    if !update::due(now) { return; }
+    ctx().rt.spawn(async move {
+        match update::check(&ctx().client).await {
+            Ok(None) => update::mark_checked(now),
+            Ok(Some(rel)) => {
+                update::mark_checked(now);
+                let kind = update::current_install_kind();
+                if kind == update::InstallKind::Package {
+                    toast(format!("Loom {} disponible : {}", rel.version(), update::package_hint()), 0);
+                } else {
+                    match update::apply(&ctx().client, &rel, &kind).await {
+                        Ok(v) => toast(format!("Loom {v} installé : redémarrez l'application"), 1),
+                        Err(e) => toast(format!("Mise à jour {} impossible : {e}", rel.version()), 2),
+                    }
+                }
+            }
+            Err(e) => eprintln!("[update] {e}"),
+        }
+    });
+}
+
 fn reload() {
     {
         let mut s = ctx().shared.lock().unwrap();
@@ -285,6 +358,7 @@ fn reload() {
         eprintln!("[loom] bibliothèque chargée : {} jeux ({} Steam, {} Battle.net)", games.len(), games.iter().filter(|g| g.platform == Platform::Steam).count(), games.iter().filter(|g| g.platform == Platform::BattleNet).count());
         spawn_cover_downloads(&games);
         enrich_igdb(&games);
+        resolve_steam_names(&games);
         let mut s = ctx().shared.lock().unwrap();
         // Conserve un « dernier lancement » local plus récent que celui du scan
         let old: HashMap<String, i64> = s.games.iter().map(|g| (g.id.clone(), g.last_played)).collect();
@@ -401,6 +475,8 @@ async fn poll_loop() {
 // ---------------------------------------------------------------- main
 
 fn main() {
+    if std::env::args().any(|a| a == "--audit") { audit(); return; }
+    if std::env::args().any(|a| a == "--version" || a == "-V") { println!("loom-launcher {}", update::CURRENT); return; }
     // Instance unique : un lien nxm:// (ou un second lancement) est transmis à l'instance déjà ouverte
     let nxm_uris = nxm::uris_from_args();
     if nxm::forward_to_running(&nxm_uris) { return; }
@@ -526,6 +602,7 @@ fn main() {
     detail::wire(&app);
     rt.spawn(poll_loop());
     reload();
+    check_for_updates();
 
     // Icône de la barre d'état (même rôle que le tray du Loom Tauri)
     let tray = Tray::new().expect("icône de zone de notification");

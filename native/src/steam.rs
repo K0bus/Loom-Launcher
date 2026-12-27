@@ -262,9 +262,24 @@ fn base_log() -> PathBuf {
     steam_base().join("logs/gameprocess_log.txt")
 }
 
+/// Premier binaire Steam présent sur le système (aucune exécution).
+pub fn steam_binary() -> Option<String> {
+    ["/usr/bin/steam", "/usr/games/steam"].iter().find(|p| Path::new(p).exists()).map(|p| p.to_string())
+}
+
+/// Commande qui serait exécutée pour `action` sur `appid` (utilisée par l'audit).
+pub fn plan(action: &str, appid: &str) -> String {
+    let uri = format!("steam://{action}/{appid}");
+    match steam_binary() { Some(b) => format!("{b} {uri}"), None => format!("(steam du PATH ou flatpak) {uri}") }
+}
+
 fn steam_uri(action: &str, appid: &str) -> Result<(), String> {
     use std::process::Stdio;
     let uri = format!("steam://{action}/{appid}");
+    if crate::core_dry_run() {
+        println!("[Loom::Steam][dry-run] {} {uri}", steam_binary().unwrap_or_else(|| "flatpak run com.valvesoftware.Steam".into()));
+        return Ok(());
+    }
     let detached = |mut c: Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok();
     // 1. Le client Steam lui-même : transmet l'URL à l'instance déjà ouverte (ou démarre Steam).
     //    On évite le `xdg-open` du PATH : selon l'environnement (wrapper Claude Desktop, etc.) il ne
