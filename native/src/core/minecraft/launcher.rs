@@ -83,7 +83,7 @@ async fn setup_neoforge(
     let versions_dir = super::manifest::get_shared_versions_dir();
     let libraries_dir = super::manifest::get_shared_libraries_dir();
     let nf_ver_name = format!("neoforge-{}", loader_ver);
-    let nf_json_path = versions_dir.join(&nf_ver_name).join(format!("{}.json", &nf_ver_name));
+    let nf_json_path = versions_dir.join(&nf_ver_name).join(format!("{}.json", nf_ver_name));
 
     if !nf_json_path.exists() {
         let lp_path = common_dir.join("launcher_profiles.json");
@@ -116,7 +116,7 @@ async fn setup_neoforge(
             let _ = std::fs::copy(client_jar, &v_jar_path);
         }
 
-        let installer_path = versions_dir.join(format!("{}-installer.jar", &nf_ver_name));
+        let installer_path = versions_dir.join(format!("{}-installer.jar", nf_ver_name));
         if !installer_path.exists() {
             let installer_url = format!(
                 "https://maven.neoforged.net/releases/net/neoforged/neoforge/{}/neoforge-{}-installer.jar",

@@ -278,7 +278,7 @@ fn wire_mc_extra(app: &AppWindow) {
         if (i as usize) < list.len() { list.remove(i as usize); }
         match crate::mcdata::save_servers(&id, &list) { Ok(_) => { toast("Serveur supprimé", 1); mc_load_instance_data(false); } Err(e) => toast(e, 2) }
     });
-    g.on_servers_ping(|| mc_ping_all());
+    g.on_servers_ping(mc_ping_all);
     g.on_save_backup(|folder| {
         let Some(id) = mc().selected.clone() else { return };
         toast("Sauvegarde de la carte en cours…", 0);
@@ -492,7 +492,7 @@ fn wow_apply(a: &AppWindow) {
 }
 
 fn wow_sel() -> Option<wow::WowInstanceRecord> {
-    let idx = APP_WOW_SEL.lock().unwrap().clone();
+    let idx = *APP_WOW_SEL.lock().unwrap();
     ws().instances.get(idx).cloned()
 }
 static APP_WOW_SEL: Mutex<usize> = Mutex::new(0);
@@ -525,7 +525,7 @@ fn wire_wow(app: &AppWindow) {
     let g = app.global::<Wow>();
     g.on_select_instance(|i| { *APP_WOW_SEL.lock().unwrap() = i as usize; with_app(move |a| a.global::<Wow>().set_sel(i)); wow_load_addons(false); });
     g.on_refresh(|| wow_load_addons(true));
-    g.on_filter_changed(|| crate::request_refresh());
+    g.on_filter_changed(crate::request_refresh);
     g.on_open_folder(|| { if let Some(i) = wow_sel() { if let Err(e) = wow::open_wow_addons_folder_impl(i.path) { toast(e, 2) } } });
     g.on_export(|| {
         let Some(i) = wow_sel() else { return };
@@ -699,7 +699,7 @@ fn wire_beth(app: &AppWindow) {
     g.on_delete_profile(|| {
         let (game, p) = { let s = bs(); (s.game, s.profile.clone()) };
         let Some(p) = p else { return };
-        let r = adapter(game).undeploy_profile(&p.id).and_then(|_| Ok(())).ok();
+        let r = adapter(game).undeploy_profile(&p.id).map(|_| ()).ok();
         let _ = r;
         match db::open_db().map_err(|e| e.to_string()).and_then(|c| db::delete_profile(&c, &p.id).map_err(|e| e.to_string())) {
             Ok(_) => { bs().sel.remove(&game); toast(format!("Profil « {} » supprimé", p.name), 1); beth_load(); }

@@ -80,12 +80,7 @@ impl BethesdaAdapter {
             }
         }
 
-        for path in candidates {
-            if path.is_dir() {
-                return Some(path);
-            }
-        }
-        None
+        candidates.into_iter().find(|path| path.is_dir())
     }
 
     /// Resolves the Wine/Proton AppData directory for plugins.txt
@@ -234,7 +229,7 @@ impl GameAdapter for BethesdaAdapter {
         base
     }
 
-    fn normalize_staged_mod(&self, mod_staged_path: &PathBuf) -> Result<(), String> {
+    fn normalize_staged_mod(&self, mod_staged_path: &Path) -> Result<(), String> {
         if !mod_staged_path.is_dir() {
             return Err(format!("Staged mod path is not a directory: {}", mod_staged_path.display()));
         }

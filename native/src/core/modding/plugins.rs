@@ -84,7 +84,7 @@ pub fn sync_bethesda_plugins(
 
     for filename in discovered_plugins {
         let key = filename.to_lowercase();
-        if !current_map.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(e) = current_map.entry(key) {
             let record = BethesdaPluginRecord {
                 id: format!("plugin-{}", uuid::Uuid::new_v4().simple()),
                 profile_id: profile_id.to_string(),
@@ -94,7 +94,7 @@ pub fn sync_bethesda_plugins(
                 is_active: true,
             };
             let _ = insert_or_replace_bethesda_plugin(&conn, &record);
-            current_map.insert(key, record);
+            e.insert(record);
             next_load_order += 1;
         }
     }

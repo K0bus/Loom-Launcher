@@ -324,10 +324,7 @@ impl ModProvider for ModrinthProvider {
 
                 if !pid.is_empty() {
                     // Fetch project name if possible
-                    let name = match self.get_project_title(&pid).await {
-                        Ok(t) => Some(t),
-                        Err(_) => None,
-                    };
+                    let name = self.get_project_title(&pid).await.ok();
 
                     deps.push(RemoteDependency {
                         remote_mod_id: pid,

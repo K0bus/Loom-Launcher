@@ -87,7 +87,7 @@ async fn fetch_extra(g: Game) {
     // Steam : images et informations viennent d'IGDB (description et actus restent ceux de Steam)
     if let Some(aid) = appid(&g) {
         if crate::igdb::is_configured() {
-            let _ = crate::igdb::fetch_steam(&ctx().client, &[aid.clone()]).await;
+            let _ = crate::igdb::fetch_steam(&ctx().client, std::slice::from_ref(&aid)).await;
             if let Some(ig) = crate::igdb::cached_steam(&aid) {
                 if !ig.genres.is_empty() { ex.genres = ig.genres.clone(); }
                 if !ig.developer.is_empty() { ex.developer = ig.developer.clone(); }
@@ -174,7 +174,7 @@ pub fn apply(a: &AppWindow) {
         chrono::DateTime::from_timestamp(g.last_played, 0).map(|t| t.with_timezone(&chrono::Local).format("%d/%m/%Y").to_string()).unwrap_or_default()
     } else { "Jamais".into() }));
     d.set_runner(ss(if g.platform == Platform::BattleNet { "Loom Wine 64".to_string() } else { cfg_runner_label(&id) }));
-    d.set_links(model(links_for(g).into_iter().map(|v| model(v)).collect()));
+    d.set_links(model(links_for(g).into_iter().map(model).collect()));
     d.set_stores(model(vec![]));
     let cfg = crate::game_config::load(&id);
     let prefix = match g.platform {
