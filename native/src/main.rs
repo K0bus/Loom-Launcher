@@ -5,6 +5,7 @@ slint::include_modules!();
 #[path = "core/db.rs"]
 mod db;
 mod epic;
+mod fixture;
 #[allow(dead_code)]
 mod battlenet;
 mod images;
@@ -358,7 +359,7 @@ fn enrich_igdb(games: &[Game]) {
 /// Vérifie (au plus une fois par jour) qu'une version plus récente existe ; l'applique seule pour
 /// l'AppImage / le binaire portable, ou indique la commande dnf/apt pour une installation par paquet.
 fn check_for_updates() {
-    if !settings::load().check_updates { return; }
+    if fixture::enabled() || !settings::load().check_updates { return; }
     let now = chrono::Utc::now().timestamp();
     if !update::due(now) { return; }
     ctx().rt.spawn(async move {
@@ -392,9 +393,11 @@ fn reload() {
     ctx().rt.spawn(async {
         let games = library::load_all().await;
         eprintln!("[loom] bibliothèque chargée : {} jeux ({} Steam, {} Battle.net)", games.len(), games.iter().filter(|g| g.platform == Platform::Steam).count(), games.iter().filter(|g| g.platform == Platform::BattleNet).count());
-        spawn_cover_downloads(&games);
-        enrich_igdb(&games);
-        resolve_steam_names(&games);
+        if !fixture::enabled() {
+            spawn_cover_downloads(&games);
+            enrich_igdb(&games);
+            resolve_steam_names(&games);
+        }
         let mut s = ctx().shared.lock().unwrap();
         // Conserve un « dernier lancement » local plus récent que celui du scan
         let old: HashMap<String, i64> = s.games.iter().map(|g| (g.id.clone(), g.last_played)).collect();
@@ -532,19 +535,19 @@ fn main() {
         return;
     }
     if std::env::args().any(|a| a == "--version" || a == "-V") { println!("loom-launcher {}", update::CURRENT); return; }
+    // LOOM_FIXTURE=1 : HOME/XDG dans un dossier temporaire avant tout accès disque
+    if fixture::enabled() { fixture::sandbox(); }
     // Instance unique : un lien nxm:// (ou un second lancement) est transmis à l'instance déjà ouverte
     let nxm_uris = nxm::uris_from_args();
     if nxm::forward_to_running(&nxm_uris) { return; }
     let rt = tokio::runtime::Runtime::new().expect("runtime tokio");
     let _guard = rt.enter();
 
-    let client = reqwest::Client::builder()
-        .user_agent("LoomLauncher/0.1")
-        .timeout(Duration::from_secs(20))
-        .build()
-        .expect("client http");
-    let favorites = library::load_favorites();
-    let coll = collections::Collections::load();
+    let mut builder = reqwest::Client::builder().user_agent("LoomLauncher/0.1").timeout(Duration::from_secs(20));
+    // Mode fixture : aucune route réseau (proxy vers un port fermé), en plus des gardes explicites
+    if fixture::enabled() { builder = builder.proxy(reqwest::Proxy::all("http://127.0.0.1:9").expect("proxy")); }
+    let client = builder.build().expect("client http");
+    let (favorites, coll) = if fixture::enabled() { (fixture::favorites(), fixture::collections()) } else { (library::load_favorites(), collections::Collections::load()) };
     let _ = CTX.set(Ctx {
         shared: Arc::new(Mutex::new(Shared { favorites, coll, displayed: PAGE_SIZE, ..Default::default() })),
         dirty: Arc::new(AtomicBool::new(true)),
@@ -577,6 +580,8 @@ fn main() {
         app.window().set_size(slint::PhysicalSize::new(w, h));
     }
     if let Some(p) = std::env::var("LOOM_START_PAGE").ok().and_then(|v| v.parse::<i32>().ok()) { app.set_page(p); }
+    // LOOM_START_FILTER=9 : filtre initial de la bibliothèque (9 = première collection)
+    if let Some(f) = std::env::var("LOOM_START_FILTER").ok().and_then(|v| v.parse::<i32>().ok()) { app.set_filter(f); }
 
     // --- Fenêtre ---
     // Fermer : réduit dans la barre d'état si « Close to Tray » est actif, sinon quitte
@@ -701,9 +706,11 @@ fn main() {
     pages::wire(&app);
     mon::wire(&app);
     studio::wire(&app);
-    nxm::start_server();
-    nxm::ensure_desktop_icon();
-    if let Err(e) = nxm::register_handler(false) { eprintln!("[nxm] enregistrement du gestionnaire : {e}"); }
+    if !fixture::enabled() {
+        nxm::start_server();
+        nxm::ensure_desktop_icon();
+        if let Err(e) = nxm::register_handler(false) { eprintln!("[nxm] enregistrement du gestionnaire : {e}"); }
+    }
     for u in nxm_uris { nxm::handle(u); }
     detail::wire(&app);
     rt.spawn(poll_loop());

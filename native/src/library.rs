@@ -40,6 +40,8 @@ pub struct Game {
 
 /// Charge toutes les boutiques enregistrées (scan local, base SQLite partagée, API Blizzard si connecté).
 pub async fn load_all() -> Vec<Game> {
+    // LOOM_FIXTURE=1 : bibliothèque fictive, aucun scan de la machine
+    if crate::fixture::enabled() { return crate::fixture::games(); }
     let mut games: Vec<Game> = Vec::new();
     for s in store::stores().all() { games.extend(s.scan().await); }
     games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then(a.title.cmp(&b.title)));

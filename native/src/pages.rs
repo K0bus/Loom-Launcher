@@ -575,7 +575,7 @@ pub fn wire(app: &AppWindow) {
     wire_settings(app);
     refresh_launchers();
     wire_accounts(app);
-    refresh_accounts();
+    if !crate::fixture::enabled() { refresh_accounts(); }
 
     // Démarrage minimisé (réglage ou --minimized)
     if s.start_minimized || std::env::args().any(|a| a == "--minimized") {
@@ -583,7 +583,7 @@ pub fn wire(app: &AppWindow) {
     }
     // Instances de plateformes au démarrage
     for (i, key) in ["steam", "battlenet", "epic", "gog"].iter().enumerate() {
-        if s.inst[i] {
+        if s.inst[i] && !crate::fixture::enabled() {
             let (key, silent) = (key.to_string(), s.inst_silent);
             ctx().rt.spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || settings::autostart_platform(&key, silent)).await;

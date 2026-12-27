@@ -60,6 +60,17 @@ cargo test --locked     # unit and integration tests (what CI runs)
 
 On NVIDIA/Wayland, prefix with `__NV_DISABLE_EXPLICIT_SYNC=1` if rendering is broken.
 
+### Fixture mode (`LOOM_FIXTURE=1`)
+
+`native/src/fixture.rs` provides a deterministic fictitious library (24 games across Steam,
+Battle.net, Epic and GOG, with favorites, three collections, tags and two hidden games) so that
+screenshots do not depend on the machine. It is enabled only when `LOOM_FIXTURE` is exactly `1`.
+In this mode nothing is scanned or read from your real data: `HOME` and the XDG directories are
+redirected to a temporary folder, and all network access is off (HTTP client without route, no
+update check, IGDB, Steam name resolution, Blizzard/Microsoft accounts or nxm:// registration).
+The CI `ui-smoke` job uses it, together with `LOOM_START_PAGE`, `LOOM_START_FILTER` (9 = first
+collection), `LOOM_SIZE` and `LOOM_SNAPSHOT`.
+
 ### UI smoke test (headless)
 
 `native/src/ui_smoke.rs` instantiates the Slint `AppWindow` with the `i-slint-backend-testing`

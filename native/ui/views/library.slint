@@ -280,10 +280,14 @@ export component LibraryView inherits Rectangle {
         background: Theme.zinc-950;
         VerticalLayout {
             alignment: center; spacing: 16px;
-            Rectangle {
-                width: 80px; height: 80px; border-radius: 24px;
-                background: Theme.amber-bg-faint; border-width: 1px; border-color: Theme.amber-border-soft;
-                Ph { weight: 2; text: Icons.gamepad; font-size: 40px; color: Theme.amber-400; }
+            // Une largeur fixe dans un VerticalLayout colle l'élément au bord gauche : on le centre
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 80px; height: 80px; border-radius: 24px;
+                    background: Theme.amber-bg-faint; border-width: 1px; border-color: Theme.amber-border-soft;
+                    Ph { weight: 2; text: Icons.gamepad; font-size: 40px; color: Theme.amber-400; }
+                }
             }
             Text {
                 text: root.loading ? "Analyse de votre bibliothèque..." : "Votre Bibliothèque Loom est Vide";
