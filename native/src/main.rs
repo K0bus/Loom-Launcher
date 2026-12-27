@@ -29,6 +29,8 @@ mod steam_names;
 mod store;
 mod studio;
 mod update;
+#[cfg(test)]
+mod ui_smoke;
 #[allow(dead_code, unused_imports)]
 #[path = "core/minecraft/mod.rs"]
 mod minecraft;
