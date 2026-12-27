@@ -4,6 +4,9 @@ use crate::{battlenet, db, steam};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+#[path = "matching.rs"]
+pub mod matching;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     Steam,
@@ -60,6 +63,8 @@ pub async fn load_all() -> Vec<Game> {
             if crate::steam_names::lookup(&g.appid).and_then(|e| e.kind).map(|k| crate::steam_names::is_non_game(&k)).unwrap_or(false) { continue; }
             // Jeu non installé que la boutique ne connaît plus (retiré/supprimé) : pas de « Steam App N » affiché
             if !g.installed && crate::steam_names::is_placeholder(&g.name) && crate::steam_names::lookup(&g.appid).map(|e| e.name.is_none()).unwrap_or(false) { continue; }
+            // Repli par nom quand le type Steam est inconnu ; un jeu déjà joué n'est jamais masqué.
+            if g.playtime_minutes == 0 && !g.installed && matching::looks_like_non_game(&g.name) { continue; }
             let title = if crate::steam_names::is_placeholder(&g.name) { crate::steam_names::resolved_name(&g.appid, &g.name) } else { crate::steam_names::clean_title(&g.name) };
             games.push(Game {
                 id: format!("steam-{}", g.appid),
