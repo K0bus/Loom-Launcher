@@ -14,8 +14,6 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    # Informatif tant que les vulnérabilités existantes ne sont pas corrigées (voir l'issue de suivi)
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2.0.0
