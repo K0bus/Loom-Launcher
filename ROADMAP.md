@@ -11,7 +11,7 @@ Issues and their grouping live in the [GitHub issues](https://github.com/K0bus/L
 
 ## 0.3 — More stores
 - Epic Games Store (Legendary / Heroic config import), GOG (Heroic / gogdl)
-- Unified library model: one `Store` trait (scan, launch plan, running detection) instead of per-store branches in `library.rs`
+- ~~Unified library model: one `Store` trait (scan, launch plan, running detection) instead of per-store branches in `library.rs`~~ (done: `native/src/store.rs`)
 - Cross-store duplicate detection (same game owned on Steam and GOG)
 
 ## 0.4 — Library experience

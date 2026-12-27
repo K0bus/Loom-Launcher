@@ -22,6 +22,7 @@ mod pages;
 mod settings;
 mod steam;
 mod steam_names;
+mod store;
 mod studio;
 mod update;
 #[allow(dead_code, unused_imports)]
@@ -63,18 +64,16 @@ fn audit() {
     let ids: Vec<String> = games.iter().filter(|g| g.platform == Platform::Steam && !g.installed).filter_map(|g| g.id.strip_prefix("steam-").map(String::from)).collect();
     let client = reqwest::Client::builder().user_agent("LoomLauncher/0.1").timeout(Duration::from_secs(20)).build().expect("client http");
     if rt.block_on(steam_names::resolve(&client, &ids)) > 0 { games = rt.block_on(library::load_all()); }
-    let cfg = db::open_db().ok().and_then(|c| db::get_battlenet_config(&c).ok());
     println!("{} jeux ({} installés)", games.len(), games.iter().filter(|g| g.installed).count());
     let mut bad = 0;
     for g in &games {
-        let plan = match (g.platform, g.installed) {
-            (_, false) => "(non installé)".to_string(),
-            (Platform::Steam, true) => steam::plan("rungameid", g.id.trim_start_matches("steam-")).describe(),
-            (Platform::BattleNet, true) => match cfg.as_ref().map(|c| battlenet::launcher::plan_battlenet_launch(c, g.id.trim_start_matches("bnet-"))) {
-                Some(Ok(p)) => p.describe(),
-                Some(Err(e)) => { bad += 1; format!("ERREUR : {e}") }
-                None => { bad += 1; "ERREUR : configuration Battle.net absente".to_string() }
+        let plan = match (g.installed, store::stores().for_game(g)) {
+            (false, _) => "(non installé)".to_string(),
+            (true, Some(s)) => match s.launch_plan(g) {
+                Ok(p) => p.describe(),
+                Err(e) => { bad += 1; format!("ERREUR : {e}") }
             },
+            (true, None) => { bad += 1; "ERREUR : boutique inconnue".to_string() }
         };
         let suspicious = steam_names::is_placeholder(&g.title) || g.title.trim().is_empty();
         if suspicious { bad += 1; }
