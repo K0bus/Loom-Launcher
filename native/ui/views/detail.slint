@@ -46,6 +46,7 @@ export global Detail {
     in-out property <bool> cfg-mangohud;
     in-out property <string> cfg-env;
     in property <string> launch-opts;
+    in property <string> launch-command;
 
     callback back();
     callback cfg-save();
@@ -338,6 +339,11 @@ export component GameDetail inherits Rectangle {
                                 spacing: 12px;
                                 Text { text: r[0]; font-size: 12px; color: Theme.zinc-500; vertical-alignment: center; }
                                 Text { horizontal-stretch: 1; text: r[1]; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-200; horizontal-alignment: right; overflow: elide; vertical-alignment: center; }
+                            }
+                            if Detail.launch-command != "": VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Commande de lancement"; font-size: 12px; color: Theme.zinc-500; }
+                                Text { text: Detail.launch-command; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-200; wrap: word-wrap; }
                             }
                         }
                     }

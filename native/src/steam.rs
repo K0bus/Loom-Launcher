@@ -267,24 +267,27 @@ pub fn steam_binary() -> Option<String> {
     ["/usr/bin/steam", "/usr/games/steam"].iter().find(|p| Path::new(p).exists()).map(|p| p.to_string())
 }
 
-/// Commande qui serait exécutée pour `action` sur `appid` (utilisée par l'audit).
-pub fn plan(action: &str, appid: &str) -> String {
+/// Commande qui serait exécutée pour `action` sur `appid` (client Steam + URL `steam://`).
+pub fn plan(action: &str, appid: &str) -> crate::launch::LaunchPlan {
     let uri = format!("steam://{action}/{appid}");
-    match steam_binary() { Some(b) => format!("{b} {uri}"), None => format!("(steam du PATH ou flatpak) {uri}") }
+    crate::launch::LaunchPlan::new(steam_binary().unwrap_or_else(|| "steam".into()), vec![uri])
 }
 
 fn steam_uri(action: &str, appid: &str) -> Result<(), String> {
     use std::process::Stdio;
-    let uri = format!("steam://{action}/{appid}");
-    if crate::core_dry_run() {
-        println!("[Loom::Steam][dry-run] {} {uri}", steam_binary().unwrap_or_else(|| "flatpak run com.valvesoftware.Steam".into()));
+    let plan = plan(action, appid);
+    let uri = plan.args[0].clone();
+    if crate::launch::dry_run() {
+        println!("[Loom::Steam][dry-run] {}", plan.describe());
         return Ok(());
     }
     let detached = |mut c: Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok();
     // 1. Le client Steam lui-même : transmet l'URL à l'instance déjà ouverte (ou démarre Steam).
     //    On évite le `xdg-open` du PATH : selon l'environnement (wrapper Claude Desktop, etc.) il ne
     //    transmet pas les URL steam:// tout en renvoyant un code de succès.
+    if detached(plan.to_std_command()) { return Ok(()); }
     for bin in ["/usr/bin/steam", "/usr/games/steam", "steam"] {
+        if bin == plan.program { continue; }
         let mut c = Command::new(bin);
         c.arg(&uri);
         if detached(c) { return Ok(()); }
@@ -477,5 +480,18 @@ mod tests {
     fn urls_follow_steam_cdn_layout() {
         assert!(cover_url("10").ends_with("/apps/10/library_600x900.jpg"));
         assert!(banner_url("10").ends_with("/apps/10/library_hero.jpg"));
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    #[test]
+    fn plan_targets_the_steam_uri() {
+        let p = plan("rungameid", "730");
+        assert_eq!(p.args, vec!["steam://rungameid/730".to_string()]);
+        assert!(p.program.ends_with("steam"));
+        assert!(p.describe().ends_with("steam://rungameid/730"));
     }
 }

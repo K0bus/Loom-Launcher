@@ -313,26 +313,7 @@ pub fn battlenet_launch_code(product_uid: &str) -> String {
     code.to_string()
 }
 
-/// Fully resolved Battle.net launch command (nothing is executed when it is built).
-#[derive(Debug, Clone, PartialEq)]
-pub struct LaunchPlan {
-    pub program: String,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-}
-
-impl LaunchPlan {
-    /// Human readable one-liner, used by the dry-run mode and the audit command.
-    pub fn describe(&self) -> String {
-        let env: Vec<String> = self.env.iter().filter(|(k, _)| k == "WINEPREFIX").map(|(k, v)| format!("{k}={v:?}")).collect();
-        format!("{} {} {}", env.join(" "), self.program, self.args.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(" ")).trim().to_string()
-    }
-}
-
-/// True when `LOOM_DRY_RUN=1`: launchers print what they would run instead of spawning anything.
-pub fn dry_run() -> bool {
-    std::env::var("LOOM_DRY_RUN").map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false)
-}
+pub use crate::launch::{dry_run, LaunchPlan};
 
 /// Builds the command that launches `product_uid` through the Battle.net client inside the Wine prefix.
 /// Formula: WINEPREFIX="<path>" [gamemoderun] [mangohud] <runner_bin> "<path_to_Battle.net.exe>" --exec="launch <code>"
@@ -408,11 +389,7 @@ pub async fn launch_battlenet_game(
     );
     ensure_battlenet_minimized_config(&PathBuf::from(&config.wine_prefix_path));
 
-    let mut command = Command::new(&plan.program);
-    command.args(&plan.args);
-    for (k, v) in &plan.env {
-        command.env(k, v);
-    }
+    let mut command = plan.to_command();
 
     // Redirect stdout/stderr to a dedicated log file to avoid terminal spam and thread assertion leaks
     let log_dir = dirs::data_local_dir()

@@ -11,6 +11,7 @@ mod accounts;
 mod detail;
 mod game_config;
 mod igdb;
+mod launch;
 mod library;
 mod mcdata;
 mod nxm;
@@ -51,7 +52,7 @@ pub fn open_url_in_default_browser(url: &str) -> Result<(), String> {
 }
 
 /// `LOOM_DRY_RUN=1` : les lanceurs affichent leur commande au lieu de l'exécuter.
-pub fn core_dry_run() -> bool { battlenet::launcher::dry_run() }
+pub fn core_dry_run() -> bool { launch::dry_run() }
 
 /// `loom-launcher --audit` : liste la bibliothèque et, pour chaque jeu, la commande de lancement
 /// prévue — sans rien lancer (utile quand on est déjà en jeu, et pour diagnostiquer les noms).
@@ -68,7 +69,7 @@ fn audit() {
     for g in &games {
         let plan = match (g.platform, g.installed) {
             (_, false) => "(non installé)".to_string(),
-            (Platform::Steam, true) => steam::plan("rungameid", g.id.trim_start_matches("steam-")),
+            (Platform::Steam, true) => steam::plan("rungameid", g.id.trim_start_matches("steam-")).describe(),
             (Platform::BattleNet, true) => match cfg.as_ref().map(|c| battlenet::launcher::plan_battlenet_launch(c, g.id.trim_start_matches("bnet-"))) {
                 Some(Ok(p)) => p.describe(),
                 Some(Err(e)) => { bad += 1; format!("ERREUR : {e}") }
@@ -377,9 +378,19 @@ fn reload() {
 fn do_launch(id: String) {
     let Some(g) = find(&id) else { return };
     if !g.installed { return do_install(id); }
-    ctx().shared.lock().unwrap().launching = Some((id.clone(), Instant::now()));
-    ctx().dirty.store(true, Ordering::Relaxed);
     ctx().rt.spawn(async move {
+        // Un seul jeu à la fois : on ne lance rien si un autre tourne (ou si celui-ci tourne déjà).
+        match launch::conflicting_running(&library::running_ids().await, &g.id) {
+            launch::LaunchCheck::AlreadyRunning => { toast(format!("{} est déjà en cours", g.title), 0); return; }
+            launch::LaunchCheck::Conflict(other) => {
+                let name = find(&other).map(|o| o.title).unwrap_or(other);
+                toast(format!("{name} est déjà en cours : arrêtez-le avant de lancer {}", g.title), 2);
+                return;
+            }
+            launch::LaunchCheck::Free => {}
+        }
+        ctx().shared.lock().unwrap().launching = Some((g.id.clone(), Instant::now()));
+        ctx().dirty.store(true, Ordering::Relaxed);
         match ctx().actions.launch(&g).await {
             Ok(m) => {
                 toast(m, 1);
