@@ -64,7 +64,7 @@ export component LibraryView inherits Rectangle {
     in property <bool> loading;
     in property <int> filtered-total;
     callback load-more();
-    in-out property <int> filter: 0;   // 0 tous, 1 installés, 2 non installés, 3 favoris, 4 steam, 5 battle.net
+    in-out property <int> filter: 0;   // 0 tous, 1 installés, 2 non installés, 3 favoris, 4 steam, 5 battle.net, 6 epic, 7 gog
 
     callback hero-action();
     callback play(string);

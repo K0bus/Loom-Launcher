@@ -175,13 +175,13 @@ fn to_data(g: &Game, s: &Shared, hero: bool) -> GameData {
         id: g.id.clone().into(),
         title: g.title.clone().into(),
         subtitle: if hero { g.subtitle.clone().into() } else { "".into() },
-        platform: match g.platform { Platform::Steam => "STEAM", Platform::BattleNet => "BATTLE.NET" }.into(),
-        platform_variant: match g.platform { Platform::Steam => 3, Platform::BattleNet => 1 },
+        platform: match g.platform { Platform::Steam => "STEAM", Platform::BattleNet => "BATTLE.NET", Platform::Epic => "EPIC", Platform::Gog => "GOG" }.into(),
+        platform_variant: match g.platform { Platform::Steam => 3, Platform::BattleNet => 1, Platform::Epic => 0, Platform::Gog => 5 },
         genre: g.genre.clone().into(),
         playtime: hours(g.playtime_min).into(),
         size_label: if !g.installed { "À télécharger".to_string() }
             else if g.size_gb > 0.0 { format!("{} Go", g.size_gb) }
-            else { match g.platform { Platform::Steam => "proton", Platform::BattleNet => "wine" }.to_string() }.into(),
+            else { match g.platform { Platform::Steam => "proton", Platform::BattleNet => "wine", Platform::Epic | Platform::Gog => "heroic" }.to_string() }.into(),
         installed: g.installed,
         favorite: s.favorites.contains(&g.id),
         running,
@@ -199,6 +199,8 @@ fn passes(g: &Game, s: &Shared, filter: i32) -> bool {
         3 => s.favorites.contains(&g.id),
         4 => g.platform == Platform::Steam,
         5 => g.platform == Platform::BattleNet,
+        6 => g.platform == Platform::Epic,
+        7 => g.platform == Platform::Gog,
         _ => true,
     }
 }
@@ -269,6 +271,8 @@ fn refresh(app: &AppWindow) {
         "Favoris".into(),
         format!("Steam ({})", count(&|g| g.platform == Platform::Steam)).into(),
         format!("Battle.net ({})", count(&|g| g.platform == Platform::BattleNet)).into(),
+        format!("Epic ({})", count(&|g| g.platform == Platform::Epic)).into(),
+        format!("GOG ({})", count(&|g| g.platform == Platform::Gog)).into(),
     ])));
     app.set_loading(s.loading);
     app.set_running_title(s.running.as_ref().and_then(|id| s.games.iter().find(|g| &g.id == id)).map(|g| g.title.as_str()).unwrap_or("").into());

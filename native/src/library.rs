@@ -11,10 +11,12 @@ pub mod matching;
 pub enum Platform {
     Steam,
     BattleNet,
+    Epic,
+    Gog,
 }
 
 impl Game {
-    pub fn platform_label(&self) -> &'static str { match self.platform { Platform::Steam => "Steam", Platform::BattleNet => "Battle.net" } } }
+    pub fn platform_label(&self) -> &'static str { match self.platform { Platform::Steam => "Steam", Platform::BattleNet => "Battle.net", Platform::Epic => "Epic Games", Platform::Gog => "GOG" } } }
 
 #[derive(Debug, Clone)]
 pub struct Game {
