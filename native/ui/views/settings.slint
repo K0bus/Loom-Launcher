@@ -31,6 +31,14 @@ export global Settings {
     in-out property <string> dir-wine;
     // Système
     in-out property <bool> check-updates;
+    // Mises à jour : 0 repos, 1 vérification, 2 à jour, 3 disponible, 4 erreur, 5 installation, 6 installée
+    in property <int> upd-state: 0;
+    in property <string> upd-method;
+    in property <string> upd-latest;
+    in property <string> upd-notes;
+    in property <string> upd-hint;
+    in property <string> upd-error;
+    in property <bool> upd-can-install;
     in property <string> sys-version;
     in property <string> sys-display;
     in property <string> sys-kernel;
@@ -49,6 +57,8 @@ export global Settings {
     callback open-dir(int);
     callback test-notification();
     callback gen-token();
+    callback check-update();
+    callback install-update();
     callback accent-changed(int);
 }
 
@@ -331,6 +341,59 @@ export component SettingsView inherits Rectangle {
                 SwitchRow {
                     label: "Vérifier les mises à jour automatiquement au démarrage";
                     checked <=> Settings.check-updates;
+                }
+            }
+
+            // ---------- Mises à jour ----------
+            SectionCard {
+                HorizontalLayout {
+                    SectionTitle { glyph: Icons.download; text: "MISES À JOUR"; size: 14px; horizontal-stretch: 1; }
+                    if Settings.upd-state == 3: UiBadge { text: "VERSION " + Settings.upd-latest + " DISPONIBLE"; variant: 1; dot: true; }
+                    if Settings.upd-state == 2: UiBadge { text: "À JOUR"; variant: 2; dot: true; }
+                    if Settings.upd-state == 6: UiBadge { text: "REDÉMARRAGE REQUIS"; variant: 2; dot: true; }
+                }
+                Rectangle {
+                    background: Theme.zinc-950; border-radius: 12px; border-width: 1px; border-color: Theme.border-subtle;
+                    preferred-height: ul.preferred-height;
+                    ul := VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        InfoLine { label: "Version actuelle"; value: Settings.sys-version; }
+                        InfoLine { label: "Mode d'installation"; value: Settings.upd-method; }
+                        if Settings.upd-state == 3 || Settings.upd-state == 5 || Settings.upd-state == 6: InfoLine { label: "Dernière version"; value: Settings.upd-latest; value-color: Theme.amber-400; }
+                    }
+                }
+                if (Settings.upd-state == 3 || Settings.upd-state == 5 || Settings.upd-state == 6) && Settings.upd-notes != "": Rectangle {
+                    background: Theme.zinc-950; border-radius: 12px; border-width: 1px; border-color: Theme.border-subtle;
+                    preferred-height: nl.preferred-height;
+                    nl := VerticalLayout {
+                        padding: 16px; spacing: 6px;
+                        FieldLabel { text: "NOUVEAUTÉS"; }
+                        Text { text: Settings.upd-notes; font-size: 12px; color: Theme.zinc-300; wrap: word-wrap; }
+                    }
+                }
+                if Settings.upd-state == 3 && !Settings.upd-can-install: Rectangle {
+                    background: Theme.zinc-950; border-radius: 12px; border-width: 1px; border-color: Theme.amber-border-soft;
+                    preferred-height: hl.preferred-height;
+                    hl := VerticalLayout {
+                        padding: 16px; spacing: 6px;
+                        FieldLabel { text: "METTRE À JOUR AVEC VOTRE GESTIONNAIRE DE PAQUETS"; }
+                        Text { text: Settings.upd-hint; font-family: Theme.font-mono; font-size: 12px; color: Theme.amber-300; wrap: word-wrap; }
+                    }
+                }
+                if Settings.upd-state == 4: Text { text: Settings.upd-error; font-size: 12px; color: Theme.rose-400; wrap: word-wrap; }
+                if Settings.upd-state == 6: Text { text: "Mise à jour installée : redémarrez Loom Launcher pour l'utiliser."; font-size: 12px; color: Theme.emerald-400; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 10px; alignment: start;
+                    UiButton {
+                        variant: 1; icon: Icons.refresh; text: Settings.upd-state == 1 ? "Vérification..." : "Vérifier maintenant";
+                        enabled: Settings.upd-state != 1 && Settings.upd-state != 5;
+                        clicked => { Settings.check-update(); }
+                    }
+                    if Settings.upd-state == 3 && Settings.upd-can-install: UiButton {
+                        variant: 0; icon: Icons.download; text: "Installer " + Settings.upd-latest;
+                        clicked => { Settings.install-update(); }
+                    }
+                    if Settings.upd-state == 5: UiButton { variant: 0; icon: Icons.download; text: "Installation..."; enabled: false; }
                 }
             }
 
