@@ -312,7 +312,7 @@ export component SettingsView inherits Rectangle {
                             Text { text: l.name; font-size: 14px; font-weight: 600; color: Theme.zinc-200; }
                             Text { text: l.detail; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-500; wrap: word-wrap; }
                         }
-                        if l.version != "": Text { text: "v" + l.version; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-400; vertical-alignment: center; }
+                        if l.version != "": Text { text: l.version; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-400; vertical-alignment: center; }
                         if l.method != "": UiBadge { text: l.method; variant: 0; y: 6px; }
                         UiBadge { text: l.installed ? "INSTALLÉ" : "ABSENT"; variant: l.installed ? 2 : 4; dot: true; y: 6px; }
                     }
