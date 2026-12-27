@@ -56,9 +56,14 @@ pub async fn load_all() -> Vec<Game> {
 
     if let Ok(list) = steam_task.await {
         for g in list {
+            // Nom : manifest local pour les jeux installés, sinon cache boutique ; non-jeux écartés
+            if crate::steam_names::lookup(&g.appid).and_then(|e| e.kind).map(|k| crate::steam_names::is_non_game(&k)).unwrap_or(false) { continue; }
+            // Jeu non installé que la boutique ne connaît plus (retiré/supprimé) : pas de « Steam App N » affiché
+            if !g.installed && crate::steam_names::is_placeholder(&g.name) && crate::steam_names::lookup(&g.appid).map(|e| e.name.is_none()).unwrap_or(false) { continue; }
+            let title = if crate::steam_names::is_placeholder(&g.name) { crate::steam_names::resolved_name(&g.appid, &g.name) } else { crate::steam_names::clean_title(&g.name) };
             games.push(Game {
                 id: format!("steam-{}", g.appid),
-                title: g.name,
+                title,
                 subtitle: String::new(),
                 platform: Platform::Steam,
                 installed: g.installed,
