@@ -862,7 +862,8 @@ pub fn wire(app: &AppWindow) {
         if let Some(id) = id { mc_launch(id); }
     });
     // Chargement initial des données (légères)
-    mc_reload(); mc_account(); mc_versions(); wow_load_instances();
+    mc_reload(); wow_load_instances();
+    if !crate::fixture::enabled() { mc_account(); mc_versions(); }
     bs().nexus = std::fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v["nexusApiKey"].as_str().map(|k| !k.trim().is_empty())).unwrap_or(false);
     beth_load();
 }
