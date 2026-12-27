@@ -116,7 +116,7 @@ export component GameCard inherits Rectangle {
         UiBadge {
             x: 12px; y: parent.height - 12px - 20px; width: self.preferred-width; height: self.preferred-height;
             text: root.game.platform; variant: root.game.platform-variant; has-logo: true;
-            logo: root.game.platform-variant == 1 ? @image-url("../assets/logos/battlenet-icon.svg") : @image-url("../assets/logos/steam-icon.svg");
+            logo: root.game.platform == "BATTLE.NET" ? @image-url("../assets/logos/battlenet-icon.svg") : root.game.platform == "EPIC" ? @image-url("../assets/logos/epic-icon.svg") : root.game.platform == "GOG" ? @image-url("../assets/logos/gog-icon.svg") : @image-url("../assets/logos/steam-icon.svg");
         }
         // Favori
         Rectangle {

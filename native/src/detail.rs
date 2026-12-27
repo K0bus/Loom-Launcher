@@ -180,6 +180,7 @@ pub fn apply(a: &AppWindow) {
     let prefix = match g.platform {
         Platform::BattleNet => crate::db::open_db().ok().and_then(|c| crate::db::get_battlenet_config(&c).ok()).map(|c| c.wine_prefix_path).unwrap_or_default(),
         Platform::Steam => appid(g).map(|a| steam::steam_base().join(format!("steamapps/compatdata/{a}/pfx"))).filter(|p| p.exists()).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "~/.local/share/wine/default".into()),
+        Platform::Epic | Platform::Gog => "~/Games/Heroic/Prefixes".into(),
     };
     let kv = |a: &str, b: String| model(vec![ss(a), ss(b)]);
     let mut rows = vec![
@@ -221,6 +222,7 @@ fn launch_command(g: &Game) -> String {
     if !g.installed { return String::new(); }
     match g.platform {
         Platform::Steam => appid(g).map(|a| steam::plan("rungameid", &a).describe()).unwrap_or_default(),
+        Platform::Epic | Platform::Gog => crate::store::stores().for_game(g).map(|s| s.launch_plan(g).map(|p| p.describe()).unwrap_or_else(|e| format!("Indisponible : {e}"))).unwrap_or_default(),
         Platform::BattleNet => {
             let uid = g.id.trim_start_matches("bnet-");
             match crate::db::open_db().ok().and_then(|c| crate::db::get_battlenet_config(&c).ok()) {
