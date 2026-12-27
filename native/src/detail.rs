@@ -191,6 +191,10 @@ pub fn apply(a: &AppWindow) {
     if let Some(p) = &g.install_path { rows.push(kv("Emplacement disque", p.to_string_lossy().to_string())); }
     d.set_cfg_rows(model(rows));
     d.set_launch_command(ss(launch_command(g)));
+    d.set_hidden(sh.coll.is_hidden(&id));
+    d.set_coll_names(model(sh.coll.collections.iter().map(|c| ss(c.name.clone())).collect()));
+    d.set_coll_member(model(sh.coll.collections.iter().map(|c| c.games.contains(&id)).collect()));
+    d.set_tags(model(sh.coll.tags_of(&id).iter().map(|t| ss(t.clone())).collect()));
 
     let ex = extra().get(&id).cloned().unwrap_or_default();
     d.set_loading(!ex.loaded);
@@ -297,6 +301,31 @@ pub fn wire(app: &AppWindow) {
     d.on_toggle_favorite(|| {
         let Some(id) = CURRENT.lock().unwrap().clone() else { return };
         { let mut s = ctx().shared.lock().unwrap(); if !s.favorites.remove(&id) { s.favorites.insert(id); } crate::library::save_favorites(&s.favorites); }
+        crate::request_refresh();
+    });
+    d.on_toggle_hidden(|| {
+        let Some(id) = CURRENT.lock().unwrap().clone() else { return };
+        { let mut s = ctx().shared.lock().unwrap(); s.coll.toggle_hidden(&id); s.coll.save(); }
+        crate::request_refresh();
+    });
+    d.on_toggle_collection(|i| {
+        let Some(id) = CURRENT.lock().unwrap().clone() else { return };
+        { let mut s = ctx().shared.lock().unwrap(); if let Some(cid) = s.coll.collections.get(i as usize).map(|c| c.id.clone()) { s.coll.toggle_in_collection(&cid, &id); s.coll.save(); } }
+        crate::request_refresh();
+    });
+    d.on_create_collection(|name| {
+        let Some(id) = CURRENT.lock().unwrap().clone() else { return };
+        { let mut s = ctx().shared.lock().unwrap(); if let Some(cid) = s.coll.create_collection(&name) { s.coll.add_to_collection(&cid, &id); s.coll.save(); } }
+        crate::request_refresh();
+    });
+    d.on_add_tag(|tag| {
+        let Some(id) = CURRENT.lock().unwrap().clone() else { return };
+        { let mut s = ctx().shared.lock().unwrap(); if s.coll.add_tag(&id, &tag) { s.coll.save(); } }
+        crate::request_refresh();
+    });
+    d.on_remove_tag(|tag| {
+        let Some(id) = CURRENT.lock().unwrap().clone() else { return };
+        { let mut s = ctx().shared.lock().unwrap(); if s.coll.remove_tag(&id, &tag) { s.coll.save(); } }
         crate::request_refresh();
     });
     d.on_open_folder(|| {

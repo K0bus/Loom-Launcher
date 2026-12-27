@@ -42,6 +42,10 @@ export component AppWindow inherits Window {
     in-out property <string> search;
     in-out property <int> filter: 0;
     in property <[string]> tag-labels;
+    in property <string> sort-label;
+    callback cycle-sort();
+    callback rename-collection(int, string);
+    callback delete-collection(int);
     in property <bool> loading;
     in property <int> filtered-total;
     callback load-more();
@@ -103,6 +107,10 @@ export component AppWindow inherits Window {
                     search <=> root.search;
                     filter <=> root.filter;
                     tag-labels: root.tag-labels;
+                    sort-label: root.sort-label;
+                    cycle-sort => { root.cycle-sort(); }
+                    rename-collection(i, n) => { root.rename-collection(i, n); }
+                    delete-collection(i) => { root.delete-collection(i); }
                     loading: root.loading;
                     filtered-total: root.filtered-total;
                     load-more => { root.load-more(); }

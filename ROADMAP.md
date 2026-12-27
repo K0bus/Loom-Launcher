@@ -16,7 +16,7 @@ Issues and their grouping live in the [GitHub issues](https://github.com/K0bus/L
 - Cross-store duplicate detection (same game owned on Steam and GOG)
 
 ## 0.4 — Library experience
-- Collections, tags, hidden games, custom sort
+- ~~Collections, tags, hidden games, custom sort~~ (done: `native/src/collections.rs`, issue #13; collection chips, hide/unhide, tags and collection editing in the game page, sort cycle button)
 - Playtime and last-played history across stores
 - Controller-friendly / fullscreen mode
 
