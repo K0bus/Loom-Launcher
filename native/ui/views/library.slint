@@ -240,18 +240,23 @@ export component LibraryView inherits Rectangle {
                     UiButton { y: 3px; variant: 2; size: 1; icon: Icons.globe; text: "IGDB"; clicked => { root.open-igdb(); } }
                 }
 
-                HorizontalLayout {
-                    y: 84px; height: 30px; spacing: 8px; alignment: start;
-                    for t[i] in root.tag-labels: FilterChip {
-                        text: t;
-                        glyph: [Icons.squares, Icons.hard-drive, Icons.cloud-down, Icons.star, Icons.gamepad, Icons.shield-check][i];
-                        active: root.filter == i;
-                        clicked => { root.filter = i; }
+                // Beaucoup de collections : la rangée défile horizontalement au lieu d'être coupée
+                Flickable {
+                    y: 84px; width: root.content-w; height: 34px;
+                    interactive: true;
+                    HorizontalLayout {
+                        y: 2px; height: 30px; spacing: 8px; alignment: start;
+                        for t[i] in root.tag-labels: FilterChip {
+                            text: t;
+                            glyph: [Icons.squares, Icons.hard-drive, Icons.cloud-down, Icons.star, Icons.gamepad, Icons.shield-check][i];
+                            active: root.filter == i;
+                            clicked => { root.filter = i; }
+                        }
                     }
                 }
 
                 if root.filter >= 9: HorizontalLayout {
-                    x: 0px; y: 124px; width: root.content-w; height: 30px; spacing: 8px; alignment: start;
+                    x: 0px; y: 126px; width: root.content-w; height: 30px; spacing: 8px; alignment: start;
                     UiInput { width: 240px; height: 30px; placeholder: "Renommer la collection (Entrée)..."; accepted(t) => { root.rename-collection(root.filter - 9, t); self.text = ""; } }
                     UiButton { variant: 2; size: 1; icon: Icons.x; text: "Supprimer la collection"; clicked => { root.delete-collection(root.filter - 9); } }
                 }
