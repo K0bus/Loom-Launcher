@@ -4,7 +4,7 @@ use crate::minecraft::{self, instance, launcher::{LaunchEvents, MinecraftExitEve
 use crate::modding::{self, GameAdapter};
 use crate::pages::with_app;
 use crate::{battlenet::wow, db, images, toast, ctx, AppWindow};
-use crate::{Beth, BethConflict, BethConflictMod, BethMod, BethPlugin, McCat, McInst, McLog, McMod, McPack, McSave, McServer, Minecraft, Modding, Wow, WowAddon, WowCat, WowChar, WowInst};
+use crate::{Beth, BethConflict, BethConflictMod, BethMod, BethPlugin, McCat, McInst, McLog, McMod, McPack, McPlanRow, McSave, McServer, Minecraft, Modding, Wow, WowAddon, WowCat, WowChar, WowInst};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
@@ -63,6 +63,11 @@ struct McState {
     packs: Vec<crate::mcdata::Modpack>,
     packs_installing: HashSet<String>,
     packs_progress: HashMap<String, (String, usize, usize)>,
+    // mise à jour du modpack de l'instance sélectionnée
+    pack_state: i32,
+    pack_latest: Option<(String, String)>,
+    pack_plan: Option<crate::minecraft::UpdatePlan>,
+    pack_prog: (String, usize, usize),
 }
 static MC: OnceLock<Mutex<McState>> = OnceLock::new();
 fn mc() -> std::sync::MutexGuard<'static, McState> { MC.get().unwrap().lock().unwrap() }
@@ -108,6 +113,26 @@ fn mc_inst(i: &db::MinecraftInstanceRecord, s: &McState) -> McInst {
     }
 }
 
+fn plan_head(p: &crate::minecraft::UpdatePlan) -> String {
+    format!("{} → {} : {} mise(s) à jour, {} ajout(s), {} retrait(s)", if p.from_version.is_empty() { "version installée" } else { &p.from_version }, p.to_version, p.updated.len(), p.added.len(), p.removed.len())
+}
+
+/// Lignes de l'aperçu : (type, texte). 0 ajout, 1 retrait, 2 mise à jour, 3 conservé/épinglé, 4 information.
+fn plan_rows(p: &crate::minecraft::UpdatePlan) -> Vec<(i32, String)> {
+    let name = |path: &str| std::path::Path::new(path).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+    let mut r = Vec::new();
+    if let Some((a, b)) = &p.mc_change { r.push((4, format!("Version de Minecraft : {a} → {b} (les fichiers du jeu seront préparés au prochain lancement)"))); }
+    if let Some((a, b)) = &p.loader_change { r.push((4, format!("Loader : {a} → {b}"))); }
+    if p.new_overrides > 0 || p.kept_overrides > 0 { r.push((4, format!("Configuration : {} nouveau(x) fichier(s) ajouté(s), {} existant(s) conservé(s) sans écrasement", p.new_overrides, p.kept_overrides))); }
+    if !p.manual.is_empty() { r.push((4, format!("{} ajout(s) manuel(s) conservé(s)", p.manual.len()))); }
+    for n in &p.pinned { r.push((3, format!("{n} : votre version manuelle est conservée à la place de celle du pack"))); }
+    for (o, n) in &p.updated { r.push((2, format!("{} → {}", name(&o.path), if n.path.is_empty() { "nouvelle version".to_string() } else { name(&n.path) }))); }
+    for a in &p.added { r.push((0, if a.path.is_empty() { format!("projet {} / fichier {}", a.project, a.file) } else { name(&a.path) })); }
+    for d in &p.removed { r.push((1, name(&d.path))); }
+    if p.is_empty() { r.push((4, "Aucun changement de mods ou de configuration.".into())); }
+    r
+}
+
 fn mc_apply(a: &AppWindow) {
     let g = a.global::<Minecraft>();
     let s = mc();
@@ -135,6 +160,23 @@ fn mc_apply(a: &AppWindow) {
         g.set_sel_path(ss(instance::get_instance_dir(&sel.id).to_string_lossy().to_string()));
         let lines = s.logs.get(&sel.id).map(|q| q.iter().map(|l| McLog { time: ss(l.time.clone()), level: ss(l.level.clone()), source: ss(l.source.clone()), msg: ss(l.msg.clone()) }).collect::<Vec<_>>()).unwrap_or_default();
         g.set_logs(model(lines));
+        match crate::minecraft::read_pack_doc(&sel.id) {
+            Some(d) => {
+                g.set_pack_is(true); g.set_pack_title(ss(d.meta.title.clone())); g.set_pack_version(ss(d.meta.version_name.clone()));
+                g.set_pack_state(s.pack_state);
+                g.set_pack_latest(ss(s.pack_latest.as_ref().map(|l| l.1.clone()).unwrap_or_default()));
+                g.set_pack_stage(ss(if s.pack_prog.2 > 0 { format!("{} {}/{}", s.pack_prog.0, s.pack_prog.1, s.pack_prog.2) } else { s.pack_prog.0.clone() }));
+                g.set_pack_prog(if s.pack_prog.2 > 0 { s.pack_prog.1 as f32 * 100.0 / s.pack_prog.2 as f32 } else { 0.0 });
+                match &s.pack_plan {
+                    Some(p) => {
+                        g.set_pack_plan_head(ss(plan_head(p)));
+                        g.set_pack_plan(model(plan_rows(p).into_iter().map(|(k, t)| McPlanRow { kind: k, text: ss(t) }).collect()));
+                    }
+                    None => { g.set_pack_plan_head(ss("")); g.set_pack_plan(model(vec![])); }
+                }
+            }
+            None => g.set_pack_is(false),
+        }
         let inst_mods = mc_mods::get_installed_mods(&sel.id).unwrap_or_default();
         let names: Vec<String> = inst_mods.iter().map(|m| m.name.to_lowercase()).collect();
         let (limit, rmin, rmax) = crate::mcdata::ram_plan(crate::mcdata::total_ram_mb(), inst_mods.iter().filter(|m| m.is_enabled).count());
@@ -321,6 +363,54 @@ fn wire_mc_extra(app: &AppWindow) {
             mc_refresh_soon();
         });
     });
+    g.on_pack_check(|| {
+        let Some(id) = mc().selected.clone() else { return };
+        { let mut m = mc(); m.pack_state = 1; m.pack_prog = ("Vérification de la dernière version".into(), 0, 0); }
+        mc_refresh_soon();
+        ctx().rt.spawn(async move {
+            let r = crate::mcdata::check_pack_update(&id).await;
+            let mut m = mc();
+            match r {
+                Ok(Some(l)) => { m.pack_state = 3; m.pack_latest = Some(l); }
+                Ok(None) => { m.pack_state = 2; m.pack_latest = None; }
+                Err(e) => { m.pack_state = 0; drop(m); toast(format!("Vérification impossible : {e}"), 2); mc_refresh_soon(); return; }
+            }
+            drop(m);
+            mc_refresh_soon();
+        });
+    });
+    g.on_pack_prepare(|| {
+        let Some(id) = mc().selected.clone() else { return };
+        { let mut m = mc(); m.pack_state = 1; m.pack_prog = ("Préparation".into(), 0, 0); }
+        mc_refresh_soon();
+        ctx().rt.spawn(async move {
+            let report = |st: &str, d: usize, t: usize| { mc().pack_prog = (st.to_string(), d, t); mc_refresh_soon(); };
+            match crate::mcdata::prepare_pack_update(&id, &report).await {
+                Ok(plan) => { let mut m = mc(); m.pack_plan = Some(plan); m.pack_state = 4; }
+                Err(e) => { mc().pack_state = 3; toast(format!("Impossible de préparer la mise à jour : {e}"), 2); }
+            }
+            mc_refresh_soon();
+        });
+    });
+    g.on_pack_cancel(|| { { let mut m = mc(); m.pack_plan = None; m.pack_state = 3; } mc_refresh_soon(); });
+    g.on_pack_apply(|| {
+        let Some(plan) = mc().pack_plan.clone() else { return };
+        { let mut m = mc(); m.pack_state = 1; m.pack_prog = ("Mise à jour".into(), 0, 0); }
+        mc_refresh_soon();
+        ctx().rt.spawn(async move {
+            let report = |st: &str, d: usize, t: usize| { mc().pack_prog = (st.to_string(), d, t); mc_refresh_soon(); };
+            match crate::minecraft::apply_update(&ctx().client, &plan, &report).await {
+                Ok(missing) => {
+                    { let mut m = mc(); m.pack_plan = None; m.pack_latest = None; m.pack_state = 2; }
+                    if missing.is_empty() { toast("Modpack mis à jour", 1); }
+                    else { toast(format!("Modpack mis à jour, mais {} mod(s) n'ont pas pu être téléchargés (anciennes versions conservées) : {}", missing.len(), missing.iter().take(3).cloned().collect::<Vec<_>>().join(", ")), 2); }
+                    mc_reload();
+                }
+                Err(e) => { mc().pack_state = 4; toast(format!("Mise à jour impossible : {e}"), 2); }
+            }
+            mc_refresh_soon();
+        });
+    });
     g.on_pack_install(|idx| {
         let Some(pack) = mc().packs.get(idx as usize).cloned() else { return };
         let key = format!("{}:{}", pack.source, pack.id);
@@ -350,8 +440,7 @@ fn wire_mc(app: &AppWindow) {
     let g = app.global::<Minecraft>();
     let w = app.as_weak();
     g.on_open_instance(move |id| {
-        mc().selected = Some(id.to_string());
-        mc().catalog.clear();
+        { let mut m = mc(); m.selected = Some(id.to_string()); m.catalog.clear(); m.pack_state = 0; m.pack_latest = None; m.pack_plan = None; m.pack_prog = Default::default(); }
         if let Some(a) = w.upgrade() {
             a.global::<Modding>().set_screen(2);
             let g = a.global::<Minecraft>(); g.set_tab(0);

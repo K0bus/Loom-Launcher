@@ -316,30 +316,52 @@ pub async fn search_modpacks(client: &reqwest::Client, query: &str, provider: &s
     out
 }
 
-/// Télécharge le dernier fichier du modpack puis l'installe (nouvelle instance). Renvoie l'id d'instance.
-pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress: crate::minecraft::PackProgress<'_>) -> Result<crate::minecraft::PackInstall, String> {
+/// Dernière version d'un modpack : télécharge son archive dans le cache. Renvoie (id de version, nom de version, nom de fichier, chemin).
+async fn download_latest_pack(source: &str, project_id: &str) -> Result<(String, String, String, std::path::PathBuf), String> {
     use crate::modding::{CurseForgeProvider, ModProvider, ModrinthProvider};
     let cache = crate::modding::symlink::get_mods_cache_dir();
-    let (versions, provider): (_, Box<dyn ModProvider>) = if pack.source == "modrinth" {
+    let (versions, provider): (_, Box<dyn ModProvider>) = if source == "modrinth" {
         let p = ModrinthProvider::new();
-        (p.get_versions(&pack.id, None, None).await?, Box::new(p))
+        (p.get_versions(project_id, None, None).await?, Box::new(p))
     } else {
         let p = CurseForgeProvider::new();
-        (p.get_versions(&pack.id, None, None).await?, Box::new(p))
+        (p.get_versions(project_id, None, None).await?, Box::new(p))
     };
     let version = versions.first().ok_or("Aucune version disponible pour ce modpack")?;
     let file = version.files.iter().find(|f| f.is_primary).or_else(|| version.files.first()).ok_or("Aucun fichier pour cette version")?;
-    progress("Téléchargement du pack", 0, 0);
     let path = provider.download_file(&file.url, &cache, &file.filename).await?;
+    Ok((version.id.clone(), version.name.clone(), file.filename.clone(), path))
+}
+
+/// Télécharge le dernier fichier du modpack puis l'installe (nouvelle instance).
+pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress: crate::minecraft::PackProgress<'_>) -> Result<crate::minecraft::PackInstall, String> {
+    progress("Téléchargement du pack", 0, 0);
+    let (version_id, version_name, _file, path) = download_latest_pack(&pack.source, &pack.id).await?;
     let meta = crate::minecraft::PackMeta {
         source: pack.source.clone(), project_id: pack.id.clone(), title: pack.title.clone(), author: pack.author.clone(),
-        summary: pack.summary.clone(), icon_url: pack.icon_url.clone(), version_id: version.id.clone(), version_name: version.name.clone(),
+        summary: pack.summary.clone(), icon_url: pack.icon_url.clone(), version_id, version_name,
     };
-    if file.filename.ends_with(".mrpack") {
-        crate::minecraft::ModpackInstaller::install_mrpack(client, &path, Some(&pack.title), &meta, progress).await
-    } else {
-        crate::minecraft::ModpackInstaller::install_curseforge_pack(&path, Some(&pack.title), &meta, progress).await
-    }
+    crate::minecraft::ModpackInstaller::install(client, &path, Some(&pack.title), &meta, progress).await
+}
+
+/// Une version plus récente existe-t-elle ? Renvoie (id, nom) de la dernière version si elle diffère de l'installée.
+pub async fn check_pack_update(instance_id: &str) -> Result<Option<(String, String)>, String> {
+    use crate::modding::{CurseForgeProvider, ModProvider, ModrinthProvider};
+    let doc = crate::minecraft::read_pack_doc(instance_id).ok_or("Cette instance n'a pas été installée depuis un modpack")?;
+    let versions = if doc.meta.source == "modrinth" { ModrinthProvider::new().get_versions(&doc.meta.project_id, None, None).await? }
+        else { CurseForgeProvider::new().get_versions(&doc.meta.project_id, None, None).await? };
+    Ok(versions.first().filter(|v| v.id != doc.meta.version_id).map(|v| (v.id.clone(), v.name.clone())))
+}
+
+/// Télécharge la dernière version et calcule l'aperçu des changements (rien n'est modifié).
+pub async fn prepare_pack_update(instance_id: &str, progress: crate::minecraft::PackProgress<'_>) -> Result<crate::minecraft::UpdatePlan, String> {
+    let doc = crate::minecraft::read_pack_doc(instance_id).ok_or("Cette instance n'a pas été installée depuis un modpack")?;
+    progress("Téléchargement du pack", 0, 0);
+    let (version_id, version_name, _f, path) = download_latest_pack(&doc.meta.source, &doc.meta.project_id).await?;
+    progress("Calcul des changements", 0, 0);
+    let mut meta = doc.meta.clone();
+    meta.version_id = version_id; meta.version_name = version_name;
+    crate::minecraft::plan_update(instance_id, &path, meta).await
 }
 
 #[cfg(test)]

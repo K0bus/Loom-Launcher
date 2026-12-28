@@ -13,6 +13,7 @@ export struct McCat { id: string, name: string, summary: string, author: string,
 export struct McServer { name: string, ip: string, online: bool, checked: bool, ping: string, motd: string, players: string, version: string }
 export struct McSave { folder: string, name: string, last-played: string, mode: string, version: string, size: string }
 export struct McPack { title: string, author: string, downloads: string, summary: string, loader: string, loader-variant: int, mc-version: string, source: string, icon: image, has-icon: bool, installing: bool, stage: string, progress: float }
+export struct McPlanRow { kind: int, text: string }
 export struct McLog { time: string, level: string, source: string, msg: string }
 
 // Slider RAM : pas de 256 Mo, repère ambré = valeur recommandée.
@@ -78,6 +79,20 @@ export global Minecraft {
     in-out property <string> set-java;
     in-out property <string> set-jvm;
     in property <bool> launching;
+    // modpack d'origine / mise à jour. pack-state : 0 inconnu, 1 occupé, 2 à jour, 3 mise à jour dispo, 4 aperçu à confirmer
+    in property <bool> pack-is;
+    in property <string> pack-title;
+    in property <string> pack-version;
+    in property <int> pack-state;
+    in property <string> pack-stage;
+    in property <float> pack-prog;
+    in property <string> pack-latest;
+    in property <string> pack-plan-head;
+    in property <[McPlanRow]> pack-plan;
+    callback pack-check();
+    callback pack-prepare();
+    callback pack-apply();
+    callback pack-cancel();
     // serveurs / cartes / modpacks
     in property <[McServer]> servers;
     in-out property <string> srv-name;
@@ -498,6 +513,40 @@ component InstanceScreen inherits Rectangle {
                             }
                         }
                         if Minecraft.saves.length == 0: Text { text: "Aucune carte dans cette instance."; font-size: 12px; color: Theme.zinc-500; horizontal-alignment: center; height: 60px; vertical-alignment: center; }
+                    }
+                }
+                if Minecraft.tab == 6 && Minecraft.pack-is: Panel {
+                    HorizontalLayout { spacing: 10px;
+                        Text { text: "MODPACK"; font-family: Theme.font-mono; font-size: 12px; font-weight: 700; color: Theme.zinc-300; vertical-alignment: center; }
+                        Text { text: Minecraft.pack-title + "  ·  version " + Minecraft.pack-version; font-size: 12px; color: Theme.zinc-400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        if Minecraft.pack-state == 0 || Minecraft.pack-state == 2: SmallBtn { glyph: Icons.download; text: "Vérifier les mises à jour"; clicked => { Minecraft.pack-check(); } }
+                        if Minecraft.pack-state == 3: SmallBtn { glyph: Icons.download; text: "Voir les changements de " + Minecraft.pack-latest; clicked => { Minecraft.pack-prepare(); } }
+                    }
+                    if Minecraft.pack-state == 2: Text { text: "Le modpack est à jour."; font-size: 12px; color: Theme.zinc-500; }
+                    if Minecraft.pack-state == 3: Text { text: "Une nouvelle version est disponible : " + Minecraft.pack-latest + ". Rien ne sera modifié avant votre confirmation."; font-size: 12px; color: Theme.amber-400; wrap: word-wrap; }
+                    if Minecraft.pack-state == 1: VerticalLayout { spacing: 4px;
+                        UiProgressBar { value: Minecraft.pack-prog; variant: 0; bar-height: 5px; }
+                        Text { text: Minecraft.pack-stage; font-family: Theme.font-mono; font-size: 10px; color: Theme.amber-400; }
+                    }
+                    if Minecraft.pack-state == 4: VerticalLayout { spacing: 8px;
+                        Text { text: Minecraft.pack-plan-head; font-size: 12px; font-weight: 600; color: Theme.zinc-200; wrap: word-wrap; }
+                        Rectangle {
+                            height: 240px; background: Theme.zinc-950; border-radius: 10px; border-width: 1px; border-color: Theme.zinc-800; clip: true;
+                            ScrollView {
+                                VerticalLayout { padding: 10px; spacing: 3px; alignment: start;
+                                    for r in Minecraft.pack-plan: Text {
+                                        text: (r.kind == 0 ? "+ " : r.kind == 1 ? "− " : r.kind == 2 ? "↑ " : r.kind == 3 ? "📌 " : "• ") + r.text;
+                                        font-family: Theme.font-mono; font-size: 11px; wrap: word-wrap;
+                                        color: r.kind == 0 ? #34d399 : r.kind == 1 ? #fb7185 : r.kind == 2 ? Theme.amber-400 : Theme.zinc-400;
+                                    }
+                                }
+                            }
+                        }
+                        Text { text: "Vos ajouts manuels et vos fichiers de configuration modifiés sont conservés. Un instantané de l'ancienne liste est gardé (modpack.prev.json)."; font-size: 11px; color: Theme.zinc-500; wrap: word-wrap; }
+                        HorizontalLayout { spacing: 8px; alignment: start;
+                            UiButton { variant: 0; size: 1; icon: Icons.check; text: "Confirmer la mise à jour"; clicked => { Minecraft.pack-apply(); } }
+                            UiButton { variant: 1; size: 1; text: "Annuler"; clicked => { Minecraft.pack-cancel(); } }
+                        }
                     }
                 }
                 if Minecraft.tab == 6: Panel {
