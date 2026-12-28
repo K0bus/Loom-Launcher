@@ -103,13 +103,35 @@ export component EmptyState inherits Rectangle {
     }
 }
 
+// Fondu enchaîné entre plusieurs images (galerie), 8 s par image.
+export component RotatingImage inherits Rectangle {
+    in property <[image]> images;
+    in property <duration> interval: 8000ms;
+    private property <int> cur;
+    private property <int> a-idx: 0;
+    private property <int> b-idx: 1;
+    private property <bool> show-b: false;
+    clip: true;
+    Image { source: root.images[root.a-idx]; width: parent.width; height: parent.height; image-fit: cover; }
+    Image { source: root.images[root.b-idx]; width: parent.width; height: parent.height; image-fit: cover; opacity: root.show-b ? 1 : 0; animate opacity { duration: 900ms; easing: ease-in-out; } }
+    Timer {
+        interval: root.interval; running: root.images.length > 1;
+        triggered => {
+            root.cur = Math.mod(root.cur + 1, root.images.length);
+            if (root.show-b) { root.a-idx = root.cur; root.show-b = false; } else { root.b-idx = root.cur; root.show-b = true; }
+        }
+    }
+}
+
 export component Hero inherits Rectangle {
+    in property <[image]> arts;
     in property <image> art;
     in property <bool> has-art;
     in property <color> hue: Theme.zinc-800;
     in property <length> hero-height: 220px;
     height: hero-height; clip: true; background: Theme.zinc-950;
-    if root.has-art: Image { source: root.art; width: parent.width; height: parent.height; image-fit: cover; }
+    if root.arts.length > 1: RotatingImage { images: root.arts; width: parent.width; height: parent.height; }
+    if root.has-art && root.arts.length <= 1: Image { source: root.art; width: parent.width; height: parent.height; image-fit: cover; }
     if !root.has-art: Rectangle { background: @linear-gradient(135deg, root.hue, Theme.zinc-950); }
     Rectangle { background: @radial-gradient(circle, Theme.amber-500.with-alpha(0.18) 0%, transparent 70%); }
     Rectangle { background: @linear-gradient(90deg, #09090bd9 0%, #09090b4d 50%, #09090bb3 100%); }

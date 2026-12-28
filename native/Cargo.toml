@@ -11,6 +11,7 @@ repository = "https://github.com/K0bus/Loom-Launcher"
 [workspace]
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["webp", "png", "jpeg"] }
 slint = { version = "1.8", default-features = false, features = ["std", "backend-winit", "renderer-skia", "compat-1-2", "unstable-winit-030", "system-tray"] }
 tokio = { version = "1", features = ["full"] }
 # Dépendances du cœur métier (src/core : db, battlenet, minecraft, modding, monitoring)

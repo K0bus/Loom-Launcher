@@ -65,6 +65,15 @@ impl CurseForgeProvider {
         Ok((name, dl))
     }
 
+    /// Captures d'écran d'un projet (jaquettes larges).
+    pub async fn get_gallery(&self, project_id: &str) -> Vec<String> {
+        let url = format!("{}/mods/{}", self.base_url, project_id);
+        let Ok(r) = self.client.get(&url).send().await else { return vec![] };
+        let Ok(r) = r.error_for_status() else { return vec![] };
+        let Ok(body) = r.json::<Value>().await else { return vec![] };
+        body["data"]["screenshots"].as_array().map(|a| a.iter().filter_map(|x| x["url"].as_str().map(String::from)).take(8).collect()).unwrap_or_default()
+    }
+
     fn loader_to_type_int(loader: Option<&str>) -> Option<u32> {
         match loader.map(|s| s.to_lowercase()).as_deref() {
             Some("forge") => Some(1),

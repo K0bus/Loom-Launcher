@@ -258,6 +258,20 @@ pub fn ram_plan(total_mb: u64, mods: usize) -> (i32, i32, i32) {
     (limit as i32, rec_min as i32, rec_max as i32)
 }
 
+/// Captures d'écran d'un modpack (Modrinth : galerie du projet, CurseForge : screenshots), 8 au plus.
+pub async fn fetch_pack_gallery(client: &reqwest::Client, source: &str, project_id: &str) -> Vec<String> {
+    if source == "modrinth" {
+        let Ok(r) = client.get(format!("https://api.modrinth.com/v2/project/{project_id}")).send().await else { return vec![] };
+        let Ok(r) = r.error_for_status() else { return vec![] };
+        let Ok(v) = r.json::<serde_json::Value>().await else { return vec![] };
+        let mut g: Vec<(bool, i64, String)> = v["gallery"].as_array().map(|a| a.iter().filter_map(|x| Some((x["featured"].as_bool().unwrap_or(false), x["ordering"].as_i64().unwrap_or(0), x["url"].as_str()?.to_string()))).collect()).unwrap_or_default();
+        g.sort_by_key(|(f, o, _)| (!*f, *o));
+        g.into_iter().map(|(_, _, u)| u).take(8).collect()
+    } else {
+        crate::modding::CurseForgeProvider::new().get_gallery(project_id).await
+    }
+}
+
 // ---------------------------------------------------------------- modpacks
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,6 +354,7 @@ pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress:
     let meta = crate::minecraft::PackMeta {
         source: pack.source.clone(), project_id: pack.id.clone(), title: pack.title.clone(), author: pack.author.clone(),
         summary: pack.summary.clone(), icon_url: pack.icon_url.clone(), version_id, version_name,
+        gallery: fetch_pack_gallery(client, &pack.source, &pack.id).await,
     };
     crate::minecraft::ModpackInstaller::install(client, &path, Some(&pack.title), &meta, progress).await
 }

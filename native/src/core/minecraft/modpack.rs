@@ -37,6 +37,8 @@ pub struct PackMeta {
     pub author: String,
     pub summary: String,
     pub icon_url: String,
+    /// Images larges (captures du projet) pour la rotation des jaquettes.
+    pub gallery: Vec<String>,
     pub version_id: String,
     pub version_name: String,
 }
@@ -73,7 +75,12 @@ fn write_pack_doc(instance_id: &str, doc: &PackDoc) {
 }
 
 fn set_instance_icon(instance_id: &str, icon_url: &str) {
-    if !icon_url.is_empty() { super::instance::set_instance_art(instance_id, icon_url, icon_url); }
+    if !icon_url.is_empty() { super::instance::set_instance_art(instance_id, icon_url); }
+}
+
+/// Mémorise la galerie dans `modpack.json` (utilisé aussi pour rattraper les instances déjà installées).
+pub fn set_pack_gallery(instance_id: &str, gallery: Vec<String>) {
+    if let Some(mut d) = read_pack_doc(instance_id) { d.meta.gallery = gallery; write_pack_doc(instance_id, &d); }
 }
 
 /// Clé de rapprochement d'un mod entre deux versions du pack : nom de fichier sans le numéro de version

@@ -166,12 +166,13 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<MinecraftInstance
     Ok(record)
 }
 
-/// Écrit icône / jaquette dans `instance.json` (la base SQLite ne stocke pas ces champs), en conservant les autres clés.
-pub fn set_instance_art(id: &str, icon: &str, cover: &str) {
+/// Écrit l'icône dans `instance.json` (la base SQLite ne stocke pas ces champs), en conservant les autres clés.
+/// Les jaquettes larges viennent de la galerie du pack, pas de l'icône.
+pub fn set_instance_art(id: &str, icon: &str) {
     let cfg = get_instance_dir(id).join("instance.json");
     let mut v: serde_json::Value = fs::read_to_string(&cfg).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
     v["icon"] = icon.into();
-    v["cover_url"] = cover.into();
+    if v["cover_url"].as_str() == Some(icon) { v.as_object_mut().map(|o| o.remove("cover_url")); }
     if let Ok(json) = serde_json::to_string_pretty(&v) { let _ = fs::write(cfg, json); }
 }
 
@@ -265,9 +266,10 @@ pub fn get_instances() -> Result<Vec<MinecraftInstanceRecord>, String> {
     }
 
     for i in list.iter_mut() {
-        if i.icon.is_none() && i.cover_url.is_none() && i.banner_url.is_none() {
-            if let Some(u) = pack_icon(&i.id) { i.icon = Some(u.clone()); i.cover_url = Some(u); }
-        }
+        if i.icon.is_none() { i.icon = pack_icon(&i.id); }
+        // anciennes versions : la jaquette était une copie de l'icône (carrée, floue)
+        if i.cover_url.is_some() && i.cover_url == i.icon { i.cover_url = None; }
+        if i.banner_url.is_some() && i.banner_url == i.icon { i.banner_url = None; }
     }
 
     Ok(list)

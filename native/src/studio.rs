@@ -68,6 +68,9 @@ struct McState {
     pack_latest: Option<(String, String)>,
     pack_plan: Option<crate::minecraft::UpdatePlan>,
     pack_prog: (String, usize, usize),
+    /// Images larges par instance (galerie du modpack d'origine).
+    gallery: HashMap<String, Vec<String>>,
+    gallery_tried: HashSet<String>,
 }
 static MC: OnceLock<Mutex<McState>> = OnceLock::new();
 fn mc() -> std::sync::MutexGuard<'static, McState> { MC.get().unwrap().lock().unwrap() }
@@ -103,13 +106,17 @@ impl LaunchEvents for NativeEvents {
 fn loader_variant(l: &str) -> i32 { match l { "fabric" => 2, "neoforge" => 1, "forge" => 3, "quilt" => 5, _ => 0 } }
 
 fn mc_inst(i: &db::MinecraftInstanceRecord, s: &McState) -> McInst {
-    let (banner, has) = load_img(&i.banner_url.clone().or(i.cover_url.clone()));
+    // jaquettes larges : galerie du pack (rotation dans l'UI), sinon l'image fixe de l'instance
+    let gallery: Vec<slint::Image> = s.gallery.get(&i.id).map(|g| g.iter().filter_map(|u| crate::load_image_pub(&Some(u.clone()))).collect()).unwrap_or_default();
+    let (banner, has) = match gallery.first() { Some(g) => (g.clone(), true), None => load_img(&i.banner_url.clone().or(i.cover_url.clone())) };
+    let (icon, has_icon) = load_img(&i.icon);
     let mods = mc_mods::get_installed_mods(&i.id).map(|m| m.len()).unwrap_or(0);
     McInst {
         id: ss(i.id.clone()), name: ss(i.name.clone()), loader: ss(i.modloader.to_uppercase()), loader_variant: loader_variant(&i.modloader),
         version: ss(i.mc_version.clone()), mods: mods as i32, playtime: ss(fmt_duration(i.playtime_seconds.unwrap_or(0))),
         last_played: ss(fmt_ago(i.last_played.map(|v| v as i64))),
         state: if s.running.contains_key(&i.id) { 1 } else { 0 }, banner, has_banner: has, hue: hue_for(&i.id),
+        gallery: model(gallery), icon, has_icon,
     }
 }
 
@@ -209,9 +216,30 @@ fn mc_refresh_soon() { crate::request_refresh(); }
 pub fn mc_reload() {
     ctx().rt.spawn(async {
         let list = tokio::task::spawn_blocking(|| instance::get_instances().unwrap_or_default()).await.unwrap_or_default();
-        download(list.iter().flat_map(|i| [i.banner_url.clone(), i.cover_url.clone()]).flatten().collect());
-        mc().instances = list;
+        // galeries des modpacks installés (modpack.json) ; celles qui manquent (anciennes installations) sont récupérées une fois
+        let mut gal: HashMap<String, Vec<String>> = HashMap::new();
+        let mut missing: Vec<(String, String, String)> = Vec::new();
+        for i in &list {
+            if let Some(d) = minecraft::read_pack_doc(&i.id) {
+                if d.meta.gallery.is_empty() { missing.push((i.id.clone(), d.meta.source.clone(), d.meta.project_id.clone())); } else { gal.insert(i.id.clone(), d.meta.gallery); }
+            }
+        }
+        download(list.iter().flat_map(|i| [i.banner_url.clone(), i.cover_url.clone(), i.icon.clone()]).flatten().chain(gal.values().flatten().cloned()).collect());
+        {
+            let mut m = mc();
+            m.instances = list;
+            m.gallery = gal;
+        }
         mc_refresh_soon();
+        for (id, source, project) in missing {
+            if !mc().gallery_tried.insert(id.clone()) || project.is_empty() { continue; }
+            let g = crate::mcdata::fetch_pack_gallery(&ctx().client, &source, &project).await;
+            if g.is_empty() { continue; }
+            download(g.clone());
+            minecraft::set_pack_gallery(&id, g.clone());
+            mc().gallery.insert(id, g);
+            mc_refresh_soon();
+        }
     });
 }
 
