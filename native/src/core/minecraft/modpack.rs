@@ -6,7 +6,8 @@ use std::path::Path;
 use uuid::Uuid;
 use zip::ZipArchive;
 
-use crate::db::{self, GameProfileRecord, ProfileModRecord};
+use crate::db::{self, ProfileModRecord};
+use super::instance::{create_instance, CreateInstanceParams};
 use crate::modding::providers::curseforge::CurseForgeProvider;
 use crate::modding::providers::ModProvider;
 use crate::modding::symlink::{create_atomic_symlink, get_mods_cache_dir};
@@ -57,16 +58,24 @@ impl ModpackInstaller {
             .to_string();
 
         let mut modloader = "fabric".to_string();
-        if index_json["dependencies"]["neoforge"].is_string() {
-            modloader = "neoforge".to_string();
-        } else if index_json["dependencies"]["forge"].is_string() {
-            modloader = "forge".to_string();
-        } else if index_json["dependencies"]["quilt-loader"].is_string() {
-            modloader = "quilt".to_string();
+        let mut loader_version = index_json["dependencies"]["fabric-loader"].as_str().map(String::from);
+        for (key, name) in [("neoforge", "neoforge"), ("forge", "forge"), ("quilt-loader", "quilt")] {
+            if let Some(v) = index_json["dependencies"][key].as_str() {
+                modloader = name.to_string();
+                loader_version = Some(v.to_string());
+                break;
+            }
         }
 
         // 2. Create Instance Directory
-        let instance_id = format!("inst-{}", Uuid::new_v4().simple());
+        let record = create_instance(CreateInstanceParams {
+            name: pack_name.to_string(),
+            mc_version: mc_version.clone(),
+            modloader: modloader.clone(),
+            loader_version: loader_version.clone(),
+            min_ram_mb: None, max_ram_mb: None, java_path: None, jvm_args: None,
+        })?;
+        let instance_id = record.id.clone();
         let instance_dir = MinecraftAdapter::get_instance_dir(&instance_id);
         let mods_dir = instance_dir.join("mods");
         let _ = fs::create_dir_all(&mods_dir);
@@ -91,16 +100,6 @@ impl ModpackInstaller {
         let cache_dir = get_mods_cache_dir();
         let conn = db::open_db().map_err(|e| e.to_string())?;
 
-        let profile_record = GameProfileRecord {
-            id: instance_id.clone(),
-            game_id: "minecraft".to_string(),
-            name: pack_name.to_string(),
-            game_version: mc_version.clone(),
-            modloader: Some(modloader.clone()),
-            deployment_path: None,
-            created_at: chrono::Utc::now().timestamp(),
-        };
-        db::insert_profile(&conn, &profile_record).map_err(|e| e.to_string())?;
 
         let files: Vec<Value> = index_json["files"].as_array().cloned().unwrap_or_default();
         let total = files.len();
@@ -203,8 +202,10 @@ impl ModpackInstaller {
             .to_string();
 
         let mut modloader = "forge".to_string();
+        let mut loader_version: Option<String> = None;
         if let Some(loaders) = manifest_json["minecraft"]["modLoaders"].as_array() {
             if let Some(l) = loaders.first().and_then(|x| x["id"].as_str()) {
+                loader_version = l.split_once('-').map(|(_, v)| v.to_string());
                 if l.starts_with("fabric") {
                     modloader = "fabric".to_string();
                 } else if l.starts_with("neoforge") {
@@ -216,7 +217,14 @@ impl ModpackInstaller {
         }
 
         // 2. Create Instance Directory
-        let instance_id = format!("inst-{}", Uuid::new_v4().simple());
+        let record = create_instance(CreateInstanceParams {
+            name: pack_name.to_string(),
+            mc_version: mc_version.clone(),
+            modloader: modloader.clone(),
+            loader_version: loader_version.clone(),
+            min_ram_mb: None, max_ram_mb: None, java_path: None, jvm_args: None,
+        })?;
+        let instance_id = record.id.clone();
         let instance_dir = MinecraftAdapter::get_instance_dir(&instance_id);
         let mods_dir = instance_dir.join("mods");
         let _ = fs::create_dir_all(&mods_dir);
@@ -242,16 +250,6 @@ impl ModpackInstaller {
         let cache_dir = get_mods_cache_dir();
         let conn = db::open_db().map_err(|e| e.to_string())?;
 
-        let profile_record = GameProfileRecord {
-            id: instance_id.clone(),
-            game_id: "minecraft".to_string(),
-            name: pack_name.to_string(),
-            game_version: mc_version.clone(),
-            modloader: Some(modloader.clone()),
-            deployment_path: None,
-            created_at: chrono::Utc::now().timestamp(),
-        };
-        db::insert_profile(&conn, &profile_record).map_err(|e| e.to_string())?;
 
         if let Some(files) = manifest_json["files"].as_array() {
             let total = files.len();
