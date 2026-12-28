@@ -73,14 +73,7 @@ fn write_pack_doc(instance_id: &str, doc: &PackDoc) {
 }
 
 fn set_instance_icon(instance_id: &str, icon_url: &str) {
-    if icon_url.is_empty() { return; }
-    if let Ok(conn) = db::open_db() {
-        if let Ok(Some(mut inst)) = db::get_minecraft_instance(&conn, instance_id) {
-            inst.icon = Some(icon_url.to_string());
-            inst.cover_url = Some(icon_url.to_string());
-            let _ = db::insert_minecraft_instance(&conn, &inst);
-        }
-    }
+    if !icon_url.is_empty() { super::instance::set_instance_art(instance_id, icon_url, icon_url); }
 }
 
 /// Clé de rapprochement d'un mod entre deux versions du pack : nom de fichier sans le numéro de version

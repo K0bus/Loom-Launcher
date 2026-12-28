@@ -166,6 +166,21 @@ pub fn create_instance(params: CreateInstanceParams) -> Result<MinecraftInstance
     Ok(record)
 }
 
+/// Écrit icône / jaquette dans `instance.json` (la base SQLite ne stocke pas ces champs), en conservant les autres clés.
+pub fn set_instance_art(id: &str, icon: &str, cover: &str) {
+    let cfg = get_instance_dir(id).join("instance.json");
+    let mut v: serde_json::Value = fs::read_to_string(&cfg).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
+    v["icon"] = icon.into();
+    v["cover_url"] = cover.into();
+    if let Ok(json) = serde_json::to_string_pretty(&v) { let _ = fs::write(cfg, json); }
+}
+
+/// Icône d'un modpack d'origine (`modpack.json`), pour les instances dont le `instance.json` n'a pas d'image.
+fn pack_icon(id: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(get_instance_dir(id).join("modpack.json")).ok()?).ok()?;
+    v["meta"]["icon_url"].as_str().filter(|u| !u.is_empty()).map(String::from)
+}
+
 pub fn get_instances() -> Result<Vec<MinecraftInstanceRecord>, String> {
     let conn = db::open_db().map_err(|e| e.to_string())?;
     let mut list = db::get_minecraft_instances(&conn).map_err(|e| e.to_string())?;
@@ -249,6 +264,12 @@ pub fn get_instances() -> Result<Vec<MinecraftInstanceRecord>, String> {
         }
     }
 
+    for i in list.iter_mut() {
+        if i.icon.is_none() && i.cover_url.is_none() && i.banner_url.is_none() {
+            if let Some(u) = pack_icon(&i.id) { i.icon = Some(u.clone()); i.cover_url = Some(u); }
+        }
+    }
+
     Ok(list)
 }
 
@@ -295,19 +316,12 @@ pub fn update_instance_settings(
     let instance_dir = get_instance_dir(id);
     let cfg_path = instance_dir.join("instance.json");
     if cfg_path.exists() {
-        let config = InstanceConfig {
-            id: inst.id,
-            name: inst.name,
-            mc_version: inst.mc_version,
-            modloader: inst.modloader,
-            loader_version: inst.loader_version,
-            min_ram_mb,
-            max_ram_mb,
-            java_path,
-            jvm_args,
-            created_at: inst.created_at,
-        };
-        if let Ok(json) = serde_json::to_string_pretty(&config) {
+        let mut v: serde_json::Value = fs::read_to_string(&cfg_path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
+        v["min_ram_mb"] = min_ram_mb.into();
+        v["max_ram_mb"] = max_ram_mb.into();
+        v["java_path"] = java_path.map(serde_json::Value::from).unwrap_or(serde_json::Value::Null);
+        v["jvm_args"] = serde_json::to_value(&jvm_args).unwrap_or_else(|_| serde_json::json!([]));
+        if let Ok(json) = serde_json::to_string_pretty(&v) {
             let _ = fs::write(cfg_path, json);
         }
     }
