@@ -9,6 +9,7 @@ use super::super::adapter::{
 };
 use super::ModProvider;
 
+#[derive(Clone)]
 pub struct CurseForgeProvider {
     client: reqwest::Client,
     base_url: String,
@@ -43,6 +44,25 @@ impl CurseForgeProvider {
             client,
             base_url: "https://api.curseforge.com/v1".to_string(),
         }
+    }
+
+    /// Fichier précis d'un mod (nom, URL de téléchargement), sans passer par la liste paginée des fichiers.
+    /// Si l'auteur a désactivé la distribution par API (`downloadUrl` nul), on retombe sur le CDN public.
+    pub async fn get_file(&self, project_id: &str, file_id: &str) -> Result<(String, String), String> {
+        let url = format!("{}/mods/{}/files/{}", self.base_url, project_id, file_id);
+        let body: Value = self.client.get(&url).send().await.map_err(|e| e.to_string())?
+            .error_for_status().map_err(|e| format!("CurseForge fichier {project_id}/{file_id} : {e}"))?
+            .json().await.map_err(|e| e.to_string())?;
+        let f = &body["data"];
+        let name = f["fileName"].as_str().ok_or("fileName absent")?.to_string();
+        let dl = match f["downloadUrl"].as_str().filter(|u| !u.is_empty()) {
+            Some(u) => u.to_string(),
+            None => {
+                let id: i64 = file_id.parse().map_err(|_| "fileID invalide".to_string())?;
+                format!("https://edge.forgecdn.net/files/{}/{}/{}", id / 1000, id % 1000, name)
+            }
+        };
+        Ok((name, dl))
     }
 
     fn loader_to_type_int(loader: Option<&str>) -> Option<u32> {

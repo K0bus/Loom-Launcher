@@ -17,6 +17,42 @@ use super::manifest::verify_sha1;
 
 pub struct ModpackInstaller;
 
+/// Métadonnées d'origine du pack, conservées dans `modpack.json` (base des mises à jour futures).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct PackMeta {
+    pub source: String,       // "modrinth" | "curseforge"
+    pub project_id: String,
+    pub title: String,
+    pub author: String,
+    pub summary: String,
+    pub icon_url: String,
+    pub version_id: String,
+    pub version_name: String,
+}
+
+/// Résultat d'installation : id d'instance + mods qui n'ont pas pu être récupérés.
+pub struct PackInstall { pub instance_id: String, pub missing: Vec<String> }
+
+/// Écrit `modpack.json` (origine + liste des fichiers fournis par le pack) et l'icône de l'instance.
+fn write_pack_meta(instance_id: &str, meta: &PackMeta, files: &[(String, String, String)]) {
+    let dir = super::instance::get_instance_dir(instance_id);
+    let doc = serde_json::json!({
+        "meta": meta,
+        // (nom de fichier, id projet, id fichier/sha1) : ce qui vient du pack ; le reste du dossier mods/ = ajouts manuels
+        "files": files.iter().map(|(f, p, v)| serde_json::json!({"filename": f, "project": p, "file": v})).collect::<Vec<_>>(),
+    });
+    let _ = fs::write(dir.join("modpack.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+    if !meta.icon_url.is_empty() {
+        if let Ok(conn) = db::open_db() {
+            if let Ok(Some(mut inst)) = db::get_minecraft_instance(&conn, instance_id) {
+                inst.icon = Some(meta.icon_url.clone());
+                inst.cover_url = Some(meta.icon_url.clone());
+                let _ = db::insert_minecraft_instance(&conn, &inst);
+            }
+        }
+    }
+}
+
 /// Callback de progression : (étape, terminés, total).
 pub type PackProgress<'a> = &'a (dyn Fn(&str, usize, usize) + Send + Sync);
 
@@ -26,8 +62,9 @@ impl ModpackInstaller {
         client: &Client,
         archive_path: &Path,
         custom_name: Option<&str>,
+        meta: &PackMeta,
         progress: PackProgress<'_>,
-    ) -> Result<String, String> {
+    ) -> Result<PackInstall, String> {
         progress("Lecture du pack", 0, 0);
         let file = File::open(archive_path)
             .map_err(|e| format!("Failed to open .mrpack file: {}", e))?;
@@ -134,12 +171,14 @@ impl ModpackInstaller {
         }
 
         let mut done = 0usize;
-        let mut failed = 0usize;
+        let mut failed: Vec<String> = Vec::new();
+        let mut pack_files: Vec<(String, String, String)> = Vec::new();
         while let Some(res) = set.join_next().await {
             done += 1;
             progress("Téléchargement des mods", done, total);
-            let Ok((idx, path_str, sha1_str, filename, cache_target, ok)) = res else { failed += 1; continue };
-            if !ok || !cache_target.exists() { failed += 1; continue; }
+            let Ok((idx, path_str, sha1_str, filename, cache_target, ok)) = res else { failed.push("?".into()); continue };
+            if !ok || !cache_target.exists() { failed.push(filename); continue; }
+            pack_files.push((path_str.clone(), String::new(), sha1_str.clone()));
             let _ = create_atomic_symlink(&cache_target, &instance_dir.join(&path_str));
             let mod_record = ProfileModRecord {
                 id: format!("pmod-{}", Uuid::new_v4().simple()),
@@ -156,22 +195,20 @@ impl ModpackInstaller {
             };
             let _ = db::insert_profile_mod(&conn, &mod_record);
         }
-        if total > 0 && failed == total {
+        if total > 0 && failed.len() == total {
             return Err(format!("Aucun des {total} mods n'a pu être téléchargé"));
         }
-        if failed > 0 {
-            progress(&format!("Terminé ({failed} mod(s) ignoré(s))"), total, total);
-        }
-
-        Ok(instance_id)
+        write_pack_meta(&instance_id, meta, &pack_files);
+        Ok(PackInstall { instance_id, missing: failed })
     }
 
     /// Installs a CurseForge modpack ZIP archive (manifest.json + overrides)
     pub async fn install_curseforge_pack(
         archive_path: &Path,
         custom_name: Option<&str>,
+        meta: &PackMeta,
         progress: PackProgress<'_>,
-    ) -> Result<String, String> {
+    ) -> Result<PackInstall, String> {
         progress("Lecture du pack", 0, 0);
         let file = File::open(archive_path)
             .map_err(|e| format!("Failed to open CurseForge archive: {}", e))?;
@@ -251,50 +288,67 @@ impl ModpackInstaller {
         let conn = db::open_db().map_err(|e| e.to_string())?;
 
 
-        if let Some(files) = manifest_json["files"].as_array() {
-            let total = files.len();
-            progress("Téléchargement des mods", 0, total);
-            for (idx, f) in files.iter().enumerate() {
-                progress("Téléchargement des mods", idx, total);
-                let project_id = f["projectID"].as_i64().unwrap_or(0).to_string();
-                let file_id = f["fileID"].as_i64().unwrap_or(0).to_string();
+        let files: Vec<Value> = manifest_json["files"].as_array().cloned().unwrap_or_default();
+        let total = files.len();
+        progress("Téléchargement des mods", 0, total);
 
-                if project_id == "0" || file_id == "0" {
-                    continue;
-                }
-
-                // Query CurseForge file info
-                if let Ok(versions) = cf_provider.get_versions(&project_id, None, None).await {
-                    if let Some(v) = versions.iter().find(|x| x.id == file_id) {
-                        if let Some(f_info) = v.files.first() {
-                            if let Ok(cached_path) = cf_provider
-                                .download_file(&f_info.url, &cache_dir, &f_info.filename)
-                                .await
-                            {
-                                let link_target = mods_dir.join(&f_info.filename);
-                                let _ = create_atomic_symlink(&cached_path, &link_target);
-
-                                let mod_record = ProfileModRecord {
-                                    id: format!("pmod-{}", Uuid::new_v4().simple()),
-                                    profile_id: instance_id.clone(),
-                                    provider: "curseforge".to_string(),
-                                    remote_mod_id: project_id.clone(),
-                                    remote_file_id: file_id.clone(),
-                                    name: f_info.filename.clone(),
-                                    file_path: f_info.filename.clone(),
-                                    filename: f_info.filename.clone(),
-                                    staged_path: None,
-                                    load_priority: idx as i32,
-                                    is_enabled: true,
-                                };
-                                let _ = db::insert_profile_mod(&conn, &mod_record);
-                            }
-                        }
+        // Chaque fichier est demandé par son identifiant exact (la liste paginée de l'API ne contient pas
+        // les anciennes versions épinglées par le pack), 8 à la fois, avec 2 tentatives.
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, f) in files.iter().enumerate() {
+            let project_id = f["projectID"].as_i64().unwrap_or(0).to_string();
+            let file_id = f["fileID"].as_i64().unwrap_or(0).to_string();
+            let (prov, sem, cache_dir) = (cf_provider.clone(), sem.clone(), cache_dir.clone());
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                if project_id == "0" || file_id == "0" { return (idx, project_id, file_id, Err("identifiants invalides".to_string())); }
+                let mut last = String::new();
+                for _ in 0..2 {
+                    match prov.get_file(&project_id, &file_id).await {
+                        Ok((name, url)) => match prov.download_file(&url, &cache_dir, &name).await {
+                            Ok(path) => return (idx, project_id, file_id, Ok((name, path))),
+                            Err(e) => last = e,
+                        },
+                        Err(e) => last = e,
                     }
                 }
-            }
+                (idx, project_id, file_id, Err(last))
+            });
         }
 
-        Ok(instance_id)
+        let mut done = 0usize;
+        let mut failed: Vec<String> = Vec::new();
+        let mut pack_files: Vec<(String, String, String)> = Vec::new();
+        while let Some(res) = set.join_next().await {
+            done += 1;
+            progress("Téléchargement des mods", done, total);
+            let Ok((idx, project_id, file_id, r)) = res else { failed.push("?".into()); continue };
+            let (name, cached_path) = match r {
+                Ok(v) => v,
+                Err(_) => { failed.push(format!("projet {project_id} / fichier {file_id}")); continue; }
+            };
+            let _ = create_atomic_symlink(&cached_path, &mods_dir.join(&name));
+            pack_files.push((format!("mods/{name}"), project_id.clone(), file_id.clone()));
+            let mod_record = ProfileModRecord {
+                id: format!("pmod-{}", Uuid::new_v4().simple()),
+                profile_id: instance_id.clone(),
+                provider: "curseforge".to_string(),
+                remote_mod_id: project_id,
+                remote_file_id: file_id,
+                name: name.clone(),
+                file_path: name.clone(),
+                filename: name,
+                staged_path: None,
+                load_priority: idx as i32,
+                is_enabled: true,
+            };
+            let _ = db::insert_profile_mod(&conn, &mod_record);
+        }
+        if total > 0 && failed.len() == total {
+            return Err(format!("Aucun des {total} mods n'a pu être téléchargé"));
+        }
+        write_pack_meta(&instance_id, meta, &pack_files);
+        Ok(PackInstall { instance_id, missing: failed })
     }
 }

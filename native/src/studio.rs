@@ -334,7 +334,8 @@ fn wire_mc_extra(app: &AppWindow) {
                 mc_refresh_soon();
             };
             match crate::mcdata::install_modpack(&ctx().client, &pack, &report).await {
-                Ok(_) => { toast(format!("Modpack « {} » installé", pack.title), 1); mc_reload(); }
+                Ok(r) if r.missing.is_empty() => { toast(format!("Modpack « {} » installé", pack.title), 1); mc_reload(); }
+                Ok(r) => { toast(format!("Modpack « {} » installé, mais {} mod(s) n'ont pas pu être téléchargés (ex. {})", pack.title, r.missing.len(), r.missing.iter().take(3).cloned().collect::<Vec<_>>().join(", ")), 2); mc_reload(); }
                 Err(e) => toast(format!("Installation du modpack impossible : {e}"), 2),
             }
             mc().packs_installing.remove(&key);

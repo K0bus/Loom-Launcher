@@ -317,7 +317,7 @@ pub async fn search_modpacks(client: &reqwest::Client, query: &str, provider: &s
 }
 
 /// Télécharge le dernier fichier du modpack puis l'installe (nouvelle instance). Renvoie l'id d'instance.
-pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress: crate::minecraft::PackProgress<'_>) -> Result<String, String> {
+pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress: crate::minecraft::PackProgress<'_>) -> Result<crate::minecraft::PackInstall, String> {
     use crate::modding::{CurseForgeProvider, ModProvider, ModrinthProvider};
     let cache = crate::modding::symlink::get_mods_cache_dir();
     let (versions, provider): (_, Box<dyn ModProvider>) = if pack.source == "modrinth" {
@@ -331,10 +331,14 @@ pub async fn install_modpack(client: &reqwest::Client, pack: &Modpack, progress:
     let file = version.files.iter().find(|f| f.is_primary).or_else(|| version.files.first()).ok_or("Aucun fichier pour cette version")?;
     progress("Téléchargement du pack", 0, 0);
     let path = provider.download_file(&file.url, &cache, &file.filename).await?;
+    let meta = crate::minecraft::PackMeta {
+        source: pack.source.clone(), project_id: pack.id.clone(), title: pack.title.clone(), author: pack.author.clone(),
+        summary: pack.summary.clone(), icon_url: pack.icon_url.clone(), version_id: version.id.clone(), version_name: version.name.clone(),
+    };
     if file.filename.ends_with(".mrpack") {
-        crate::minecraft::ModpackInstaller::install_mrpack(client, &path, Some(&pack.title), progress).await
+        crate::minecraft::ModpackInstaller::install_mrpack(client, &path, Some(&pack.title), &meta, progress).await
     } else {
-        crate::minecraft::ModpackInstaller::install_curseforge_pack(&path, Some(&pack.title), progress).await
+        crate::minecraft::ModpackInstaller::install_curseforge_pack(&path, Some(&pack.title), &meta, progress).await
     }
 }
 
