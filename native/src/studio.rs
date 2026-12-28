@@ -137,6 +137,9 @@ fn mc_apply(a: &AppWindow) {
         g.set_logs(model(lines));
         let inst_mods = mc_mods::get_installed_mods(&sel.id).unwrap_or_default();
         let names: Vec<String> = inst_mods.iter().map(|m| m.name.to_lowercase()).collect();
+        let (limit, rmin, rmax) = crate::mcdata::ram_plan(crate::mcdata::total_ram_mb(), inst_mods.iter().filter(|m| m.is_enabled).count());
+        g.set_ram_total_mb(crate::mcdata::total_ram_mb() as i32); g.set_ram_limit_mb(limit); g.set_ram_rec_min_mb(rmin); g.set_ram_rec_max_mb(rmax);
+        g.set_ram_mods(inst_mods.iter().filter(|m| m.is_enabled).count() as i32);
         g.set_mods(model(inst_mods.iter().map(|m| McMod { id: ss(m.id.clone()), name: ss(m.name.clone()), file: ss(m.filename.clone()), provider: ss(m.provider.to_uppercase()), enabled: m.is_enabled }).collect()));
         g.set_servers(model(s.servers.iter().map(|(sv, p)| McServer {
             name: ss(sv.name.clone()), ip: ss(sv.ip.clone()), online: p.as_ref().map(|p| p.online).unwrap_or(false), checked: p.is_some(),
@@ -353,7 +356,7 @@ fn wire_mc(app: &AppWindow) {
             let g = a.global::<Minecraft>(); g.set_tab(0);
             let s = mc();
             if let Some(i) = s.instances.iter().find(|i| i.id == id.as_str()) {
-                g.set_set_min(ss(i.min_ram_mb.to_string())); g.set_set_max(ss(i.max_ram_mb.to_string()));
+                g.set_set_min_mb(i.min_ram_mb as i32); g.set_set_max_mb(i.max_ram_mb as i32);
                 g.set_set_java(ss(i.java_path.clone().unwrap_or_default()));
                 let args: Vec<String> = serde_json::from_str(&i.jvm_args).unwrap_or_default();
                 g.set_set_jvm(ss(args.join(" ")));
@@ -450,7 +453,7 @@ fn wire_mc(app: &AppWindow) {
         let Some(a) = w.upgrade() else { return };
         let g = a.global::<Minecraft>();
         let Some(id) = mc().selected.clone() else { return };
-        let (min, max) = (g.get_set_min().parse().unwrap_or(1024), g.get_set_max().parse().unwrap_or(4096));
+        let (min, max) = (g.get_set_min_mb().max(256) as _, g.get_set_max_mb().max(512) as _);
         let java = g.get_set_java().trim().to_string();
         let args: Vec<String> = g.get_set_jvm().split_whitespace().map(String::from).collect();
         match instance::update_instance_settings(&id, min, max, args, if java.is_empty() { None } else { Some(java) }) {

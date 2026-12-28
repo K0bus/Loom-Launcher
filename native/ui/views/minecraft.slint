@@ -15,6 +15,34 @@ export struct McSave { folder: string, name: string, last-played: string, mode: 
 export struct McPack { title: string, author: string, downloads: string, summary: string, loader: string, loader-variant: int, mc-version: string, source: string, icon: image, has-icon: bool, installing: bool, stage: string, progress: float }
 export struct McLog { time: string, level: string, source: string, msg: string }
 
+// Slider RAM : pas de 256 Mo, repère ambré = valeur recommandée.
+component RamSlider inherits Rectangle {
+    in-out property <int> value;
+    in property <int> min-v: 512;
+    in property <int> max-v: 16384;
+    in property <int> step: 256;
+    in property <int> rec: 0;
+    callback changed();
+    height: 28px;
+    property <length> tw: root.width - 16px;
+    function frac(v: int) -> float { return max-v > min-v ? clamp((v - min-v) / (max-v - min-v), 0, 1) : 0; }
+    function set-from(x: length) {
+        let f = clamp((x - 8px) / root.tw, 0, 1);
+        let raw = root.min-v + f * (root.max-v - root.min-v);
+        let v = clamp(Math.round(raw / root.step) * root.step, root.min-v, root.max-v);
+        if v != root.value { root.value = v; root.changed(); }
+    }
+    Rectangle { x: 8px; y: 12px; width: root.tw; height: 4px; border-radius: 2px; background: Theme.zinc-800; }
+    Rectangle { x: 8px; y: 12px; width: root.tw * root.frac(root.value); height: 4px; border-radius: 2px; background: Theme.amber-500; }
+    if root.rec > 0: Rectangle { x: 8px + root.tw * root.frac(root.rec) - 1px; y: 6px; width: 2px; height: 16px; background: Theme.zinc-300; }
+    Rectangle { x: 8px + root.tw * root.frac(root.value) - 8px; y: 6px; width: 16px; height: 16px; border-radius: 8px; background: Theme.amber-400; border-width: 2px; border-color: Theme.zinc-950; }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if e.kind == PointerEventKind.down { root.set-from(self.mouse-x); } }
+        moved => { if self.pressed { root.set-from(self.mouse-x); } }
+    }
+}
+
 export global Minecraft {
     in property <bool> account-connected;
     in property <string> account-name;
@@ -40,8 +68,13 @@ export global Minecraft {
     in-out property <int> cat-provider: 0;
     in property <bool> cat-loading;
     in property <[McLog]> logs;
-    in-out property <string> set-min;
-    in-out property <string> set-max;
+    in-out property <int> set-min-mb: 2048;
+    in-out property <int> set-max-mb: 4096;
+    in property <int> ram-total-mb: 16384;   // RAM de la machine
+    in property <int> ram-limit-mb: 12288;   // plafond du slider (≈ 75 % de la machine)
+    in property <int> ram-rec-min-mb: 2048;
+    in property <int> ram-rec-max-mb: 4096;
+    in property <int> ram-mods: 0;
     in-out property <string> set-java;
     in-out property <string> set-jvm;
     in property <bool> launching;
@@ -469,10 +502,29 @@ component InstanceScreen inherits Rectangle {
                 }
                 if Minecraft.tab == 6: Panel {
                     Text { text: "RÉGLAGES JVM DE L'INSTANCE"; font-family: Theme.font-mono; font-size: 12px; font-weight: 700; color: Theme.zinc-300; }
-                    HorizontalLayout {
-                        spacing: 14px;
-                        VerticalLayout { horizontal-stretch: 1; spacing: 6px; FieldLabel { text: "RAM MINIMALE (Mo)"; } SecretInput { text <=> Minecraft.set-min; } }
-                        VerticalLayout { horizontal-stretch: 1; spacing: 6px; FieldLabel { text: "RAM MAXIMALE (Mo)"; } SecretInput { text <=> Minecraft.set-max; } }
+                    VerticalLayout { spacing: 6px;
+                        HorizontalLayout { spacing: 8px;
+                            FieldLabel { text: "RAM MAXIMALE"; vertical-alignment: center; }
+                            Text { text: Minecraft.set-max-mb + " Mo  ≈ " + Math.round(Minecraft.set-max-mb / 102.4) / 10 + " Go"; font-family: Theme.font-mono; font-size: 12px; color: Theme.amber-400; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            SmallBtn { glyph: Icons.check; text: "Recommandé"; clicked => { Minecraft.set-max-mb = Minecraft.ram-rec-max-mb; Minecraft.set-min-mb = Minecraft.ram-rec-min-mb; } }
+                        }
+                        RamSlider { value <=> Minecraft.set-max-mb; min-v: 1024; max-v: Minecraft.ram-limit-mb; rec: Minecraft.ram-rec-max-mb;
+                            changed => { if Minecraft.set-min-mb > Minecraft.set-max-mb { Minecraft.set-min-mb = Minecraft.set-max-mb; } } }
+                    }
+                    VerticalLayout { spacing: 6px;
+                        HorizontalLayout { spacing: 8px;
+                            FieldLabel { text: "RAM MINIMALE"; vertical-alignment: center; }
+                            Text { text: Minecraft.set-min-mb + " Mo  ≈ " + Math.round(Minecraft.set-min-mb / 102.4) / 10 + " Go"; font-family: Theme.font-mono; font-size: 12px; color: Theme.amber-400; vertical-alignment: center; }
+                        }
+                        RamSlider { value <=> Minecraft.set-min-mb; min-v: 512; max-v: Minecraft.ram-limit-mb; rec: Minecraft.ram-rec-min-mb;
+                            changed => { if Minecraft.set-max-mb < Minecraft.set-min-mb { Minecraft.set-max-mb = Minecraft.set-min-mb; } } }
+                    }
+                    Text {
+                        wrap: word-wrap; font-size: 11px;
+                        text: "Machine : " + Math.round(Minecraft.ram-total-mb / 102.4) / 10 + " Go de RAM  ·  " + Minecraft.ram-mods + " mod(s) actif(s)  ·  recommandé : " + Minecraft.ram-rec-max-mb + " Mo max / " + Minecraft.ram-rec-min-mb + " Mo min"
+                            + (Minecraft.set-max-mb > Minecraft.ram-limit-mb ? "\n⚠ Plus de 75 % de la RAM de la machine : le système risque de manquer de mémoire." : Minecraft.set-max-mb < Minecraft.ram-rec-max-mb ? "\n⚠ En dessous de la recommandation pour ce nombre de mods (risque de lag ou de crash)." : "");
+                        color: (Minecraft.set-max-mb > Minecraft.ram-limit-mb || Minecraft.set-max-mb < Minecraft.ram-rec-max-mb) ? Theme.amber-400 : Theme.zinc-500;
                     }
                     VerticalLayout { spacing: 6px; FieldLabel { text: "CHEMIN JAVA (vide = auto, Adoptium géré)"; } SecretInput { text <=> Minecraft.set-java; placeholder: "/usr/lib/jvm/java-21/bin/java"; } }
                     VerticalLayout { spacing: 6px; FieldLabel { text: "ARGUMENTS JVM (un par ligne ou séparés par des espaces)"; } SecretInput { text <=> Minecraft.set-jvm; } }

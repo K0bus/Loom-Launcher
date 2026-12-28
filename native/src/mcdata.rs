@@ -238,6 +238,26 @@ pub fn delete_save_in(saves: &Path, folder: &str) -> Result<(), String> {
 
 pub fn delete_save(instance_id: &str, folder: &str) -> Result<(), String> { delete_save_in(&saves_dir(instance_id), folder) }
 
+// ---------------------------------------------------------------- RAM
+
+/// RAM totale de la machine en Mo (0 si illisible).
+pub fn total_ram_mb() -> u64 {
+    std::fs::read_to_string("/proc/meminfo").ok()
+        .and_then(|m| m.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()))
+        .map(|kb| kb / 1024).unwrap_or(0)
+}
+
+/// Plan RAM : (plafond du slider, minimum recommandé, maximum recommandé), en Mo, par pas de 256.
+/// Estimation : 2 Go de base (4 Go dès qu'il y a des mods) + ~30 Mo par mod, plafonnée à 75 % de la machine.
+pub fn ram_plan(total_mb: u64, mods: usize) -> (i32, i32, i32) {
+    let total = if total_mb == 0 { 8192 } else { total_mb };
+    let limit = (total * 3 / 4 / 256 * 256).max(2048);
+    let want = if mods == 0 { 2048 } else { (3072 + mods as u64 * 30).max(4096) };
+    let rec_max = (want.div_ceil(256) * 256).min(limit);
+    let rec_min = (rec_max / 2 / 256 * 256).max(1024).min(rec_max);
+    (limit as i32, rec_min as i32, rec_max as i32)
+}
+
 // ---------------------------------------------------------------- modpacks
 
 #[derive(Debug, Clone, PartialEq)]
@@ -328,6 +348,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn ram_plan_scales_with_mods_and_machine() {
+        assert_eq!(ram_plan(16384, 0), (12288, 1024, 2048));
+        assert_eq!(ram_plan(16384, 100), (12288, 3072, 6144));
+        let (limit, min, max) = ram_plan(8192, 300);
+        assert_eq!((limit, max), (6144, 6144), "plafonné à 75 % de la machine");
+        assert!(min <= max);
+        assert_eq!(ram_plan(0, 10).0, 6144, "RAM inconnue = hypothèse 8 Go");
     }
 
     #[test]
