@@ -1,5 +1,5 @@
 // Équivalent de MinecraftStudio.vue (hub d'instances + page d'instance)
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Ph } from "../components/ph.slint";
 import { UiBadge, UiButton, UiInput, UiModal, UiSwitch, UiProgressBar } from "../components/ui.slint";
@@ -7,8 +7,8 @@ import { UiSelect, FieldLabel, SecretInput } from "../components/form.slint";
 import { Modding } from "modding_state.slint";
 import { BackLink, TabBar, TabPill, Panel, Stat, Chip, SmallBtn, EmptyState, Hero, RotatingImage } from "../components/studio.slint";
 
-export struct McInst { id: string, name: string, loader: string, loader-variant: int, version: string, mods: int, playtime: string, last-played: string, state: int, banner: image, has-banner: bool, hue: color, gallery: [image], icon: image, has-icon: bool }
-export struct McMod { id: string, name: string, file: string, provider: string, enabled: bool }
+export struct McInst { id: string, name: string, loader: string, loader-variant: int, version: string, mods: int, playtime: string, last-played: string, state: int, banner: image, has-banner: bool, hue: color, gallery: [image], icon: image, has-icon: bool, update: bool }
+export struct McMod { id: string, name: string, file: string, provider: string, enabled: bool, icon: image, has-icon: bool, summary: string, url: string, author: string }
 export struct McCat { id: string, name: string, summary: string, author: string, downloads: string, provider: string, icon: image, has-icon: bool, installed: bool, installing: bool }
 export struct McServer { name: string, ip: string, online: bool, checked: bool, ping: string, motd: string, players: string, version: string }
 export struct McSave { folder: string, name: string, last-played: string, mode: string, version: string, size: string }
@@ -113,6 +113,9 @@ export global Minecraft {
     callback stop(string);
     callback delete-instance(string);
     callback toggle-mod(string);
+    callback open-url(string);
+    in-out property <McMod> mod-detail;
+    in-out property <bool> mod-detail-open;
     callback delete-mod(string);
     callback search();
     callback install(int);
@@ -151,6 +154,7 @@ component InstanceCard inherits Rectangle {
         HorizontalLayout {
             x: 14px; y: 14px; width: parent.width - 28px; height: 24px;
             UiBadge { text: root.inst.loader; variant: root.inst.loader-variant; }
+            if root.inst.update: UiBadge { text: "MISE À JOUR"; variant: 1; dot: true; }
             Rectangle { horizontal-stretch: 1; }
             UiBadge { text: root.inst.state == 1 ? "EN JEU" : root.inst.state == 2 ? "INSTALLATION" : "PRÊT"; variant: root.inst.state == 1 ? 2 : root.inst.state == 2 ? 1 : 0; dot: root.inst.state != 0; }
         }
@@ -315,18 +319,25 @@ component HubScreen inherits Rectangle {
 
 component ModRow inherits Rectangle {
     in property <McMod> m;
-    height: 52px;
+    height: 56px;
     Rectangle { y: parent.height - 1px; height: 1px; background: #27272a66; }
+    open := TouchArea { mouse-cursor: pointer; clicked => { Minecraft.mod-detail = root.m; Minecraft.mod-detail-open = true; } }
+    Rectangle { background: open.has-hover ? #ffffff08 : transparent; }
     HorizontalLayout {
         padding-left: 16px; padding-right: 16px; spacing: 12px;
+        Rectangle {
+            width: 36px; height: 36px; y: 10px; border-radius: 9px; clip: true; background: Theme.zinc-950; border-width: 1px; border-color: Theme.zinc-800;
+            if root.m.has-icon: Image { source: root.m.icon; width: parent.width; height: parent.height; image-fit: cover; }
+            if !root.m.has-icon: Ph { text: Icons.stack; font-size: 16px; color: Theme.zinc-600; }
+        }
         VerticalLayout {
             horizontal-stretch: 1; alignment: center;
             Text { text: root.m.name; font-size: 13px; font-weight: 600; color: root.m.enabled ? Theme.zinc-100 : Theme.zinc-500; overflow: elide; }
-            Text { text: root.m.file; font-family: Theme.font-mono; font-size: 10px; color: Theme.zinc-500; overflow: elide; }
+            Text { text: root.m.summary != "" ? root.m.summary : root.m.file; font-family: root.m.summary != "" ? Theme.font-sans : Theme.font-mono; font-size: 10px; color: Theme.zinc-500; overflow: elide; }
         }
-        UiBadge { y: 14px; text: root.m.provider; variant: root.m.provider == "MODRINTH" ? 2 : root.m.provider == "CURSEFORGE" ? 1 : 0; }
-        UiSwitch { y: 14px; checked: root.m.enabled; toggled(c) => { Minecraft.toggle-mod(root.m.id); } }
-        Rectangle { width: 30px; SmallBtn { y: 12px; glyph: Icons.x; danger: true; clicked => { Minecraft.delete-mod(root.m.id); } } }
+        UiBadge { y: 17px; text: root.m.provider; variant: root.m.provider == "MODRINTH" ? 2 : root.m.provider == "CURSEFORGE" ? 1 : 0; }
+        UiSwitch { y: 16px; checked: root.m.enabled; toggled(c) => { Minecraft.toggle-mod(root.m.id); } }
+        Rectangle { width: 30px; SmallBtn { y: 14px; glyph: Icons.x; danger: true; clicked => { Minecraft.delete-mod(root.m.id); } } }
     }
 }
 
@@ -396,6 +407,14 @@ component InstanceScreen inherits Rectangle {
             VerticalLayout {
                 padding-left: max(56px, (root.width - 1280px) / 2 + 56px); padding-right: max(56px, (root.width - 1280px) / 2 + 56px);
                 padding-top: 24px; padding-bottom: 64px; spacing: 20px;
+                if Minecraft.pack-is && Minecraft.pack-state == 3: Rectangle {
+                    height: 48px; border-radius: 12px; background: Theme.amber-bg; border-width: 1px; border-color: Theme.amber-border;
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 12px; spacing: 12px;
+                        Text { text: "Mise à jour disponible pour " + Minecraft.pack-title + " : " + Minecraft.pack-latest; font-size: 13px; font-weight: 600; color: Theme.amber-300; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        SmallBtn { y: 9px; glyph: Icons.download; text: "Voir les changements"; clicked => { Minecraft.tab = 6; Minecraft.pack-prepare(); } }
+                    }
+                }
                 HorizontalLayout {
                     alignment: start;
                     TabBar {
@@ -420,10 +439,11 @@ component InstanceScreen inherits Rectangle {
                 }
                 if Minecraft.tab == 1: Panel {
                     HorizontalLayout { Text { horizontal-stretch: 1; text: "MODS INSTALLÉS"; font-family: Theme.font-mono; font-size: 12px; font-weight: 700; color: Theme.zinc-300; } Text { text: Minecraft.mods.length + " fichiers"; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-500; } }
-                    VerticalLayout {
+                    ListView {
+                        height: 560px;
                         for m in Minecraft.mods: ModRow { m: m; }
-                        if Minecraft.mods.length == 0: Text { text: "Aucun mod installé. Ouvrez le catalogue pour en ajouter."; font-size: 12px; color: Theme.zinc-500; horizontal-alignment: center; height: 60px; vertical-alignment: center; }
                     }
+                    if Minecraft.mods.length == 0: Text { text: "Aucun mod installé. Ouvrez le catalogue pour en ajouter."; font-size: 12px; color: Theme.zinc-500; horizontal-alignment: center; height: 60px; vertical-alignment: center; }
                 }
                 if Minecraft.tab == 2: VerticalLayout {
                     spacing: 14px;
@@ -452,18 +472,23 @@ component InstanceScreen inherits Rectangle {
                 if Minecraft.tab == 5: Panel {
                     HorizontalLayout { Text { horizontal-stretch: 1; text: "CONSOLE DU JEU"; font-family: Theme.font-mono; font-size: 12px; font-weight: 700; color: Theme.zinc-300; } SmallBtn { glyph: Icons.x; text: "Vider"; clicked => { Minecraft.clear-logs(); } } }
                     Rectangle {
-                        background: #09090b; border-radius: 12px; border-width: 1px; border-color: Theme.zinc-800;
-                        preferred-height: max(200px, lg.preferred-height);
-                        lg := VerticalLayout {
-                            padding: 12px; spacing: 2px;
-                            for l in Minecraft.logs: HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: l.time; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-600; width: 60px; }
-                                Text { text: l.level; font-family: Theme.font-mono; font-size: 11px; font-weight: 700; width: 48px; color: l.level == "ERROR" ? Theme.rose-400 : l.level == "WARN" ? Theme.amber-400 : l.level == "DEBUG" ? Theme.zinc-500 : Theme.emerald-400; }
-                                Text { text: l.msg; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-300; horizontal-stretch: 1; wrap: word-wrap; }
+                        background: #09090b; border-radius: 12px; border-width: 1px; border-color: Theme.zinc-800; clip: true;
+                        height: 480px;
+                        lv := ListView {
+                            // suit les nouvelles lignes tant que l'on est en bas
+                            property <int> count: Minecraft.logs.length;
+                            changed count => { if (self.content-y + self.content-height - self.visible-height < 60px) { self.content-y = min(0px, self.visible-height - self.content-height); } }
+                            for l in Minecraft.logs: Rectangle {
+                                height: 17px;
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                    Text { text: l.time; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-600; width: 60px; vertical-alignment: center; }
+                                    Text { text: l.level; font-family: Theme.font-mono; font-size: 11px; font-weight: 700; width: 48px; vertical-alignment: center; color: l.level == "ERROR" ? Theme.rose-400 : l.level == "WARN" ? Theme.amber-400 : l.level == "DEBUG" ? Theme.zinc-500 : Theme.emerald-400; }
+                                    Text { text: l.msg; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-300; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                }
                             }
-                            if Minecraft.logs.length == 0: Text { text: "Aucun log. Lancez l'instance pour voir la sortie de la JVM."; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-600; }
                         }
+                        if Minecraft.logs.length == 0: Text { x: 12px; y: 12px; text: "Aucun log. Lancez l'instance pour voir la sortie de la JVM."; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-600; }
                     }
                 }
                 if Minecraft.tab == 3: Panel {
@@ -593,6 +618,36 @@ export component MinecraftStudio inherits Rectangle {
     background: Theme.zinc-950;
     if Modding.screen == 1: HubScreen { }
     if Modding.screen == 2: InstanceScreen { }
+
+    UiModal {
+        open: Minecraft.mod-detail-open; title: Minecraft.mod-detail.name; subtitle: Minecraft.mod-detail.file; dialog-width: 560px;
+        close => { Minecraft.mod-detail-open = false; }
+        VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout { spacing: 14px;
+                Rectangle {
+                    width: 72px; height: 72px; border-radius: 16px; clip: true; background: Theme.zinc-950; border-width: 1px; border-color: Theme.zinc-800;
+                    if Minecraft.mod-detail.has-icon: Image { source: Minecraft.mod-detail.icon; width: parent.width; height: parent.height; image-fit: cover; }
+                    if !Minecraft.mod-detail.has-icon: Ph { text: Icons.stack; font-size: 28px; color: Theme.zinc-600; }
+                }
+                VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 6px;
+                    HorizontalLayout { spacing: 8px; alignment: start;
+                        UiBadge { text: Minecraft.mod-detail.provider; variant: Minecraft.mod-detail.provider == "MODRINTH" ? 2 : Minecraft.mod-detail.provider == "CURSEFORGE" ? 1 : 0; }
+                        UiBadge { text: Minecraft.mod-detail.enabled ? "ACTIVÉ" : "DÉSACTIVÉ"; variant: Minecraft.mod-detail.enabled ? 2 : 0; }
+                    }
+                    if Minecraft.mod-detail.author != "": Text { text: "par " + Minecraft.mod-detail.author; font-size: 12px; color: Theme.zinc-400; }
+                }
+            }
+            Text {
+                text: Minecraft.mod-detail.summary != "" ? Minecraft.mod-detail.summary : "Aucune description disponible : ce mod n'a pas été trouvé sur Modrinth ni CurseForge (ajout manuel ou fichier local).";
+                font-size: 13px; color: Theme.zinc-300; wrap: word-wrap;
+            }
+            HorizontalLayout { spacing: 8px; alignment: end;
+                UiButton { variant: 3; size: 0; text: "Fermer"; clicked => { Minecraft.mod-detail-open = false; } }
+                if Minecraft.mod-detail.url != "": UiButton { variant: 0; size: 0; icon: Icons.globe; text: Minecraft.mod-detail.provider == "MODRINTH" ? "Ouvrir sur Modrinth" : "Ouvrir sur CurseForge"; clicked => { Minecraft.open-url(Minecraft.mod-detail.url); } }
+            }
+        }
+    }
 
     UiModal {
         open: Minecraft.save-pending != ""; title: "Supprimer la carte"; subtitle: "Cette action est irréversible"; dialog-width: 448px;

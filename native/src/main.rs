@@ -20,6 +20,7 @@ mod launch;
 mod launchers;
 mod library;
 mod mcdata;
+mod modmeta;
 mod nxm;
 mod mon;
 #[allow(dead_code)]

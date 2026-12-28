@@ -422,40 +422,46 @@ pub fn install_local_mod(
     Ok(record)
 }
 
+/// Liste des mods de l'instance : le dossier `mods/` fait foi (ajouts manuels inclus), la base apporte l'origine (fournisseur, ids).
 pub fn get_installed_mods(instance_id: &str) -> Result<Vec<ProfileModRecord>, String> {
     let conn = db::open_db().map_err(|e| e.to_string())?;
     let mut mods = db::get_profile_mods(&conn, instance_id).map_err(|e| e.to_string())?;
 
-    if mods.is_empty() {
-        let mods_dir = get_instance_mods_dir(instance_id);
-        if mods_dir.is_dir() {
-            if let Ok(entries) = fs::read_dir(&mods_dir) {
-                for (idx, entry) in entries.flatten().enumerate() {
-                    let path = entry.path();
-                    let fname = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-                    if fname.ends_with(".jar") || fname.ends_with(".jar.disabled") {
-                        let is_enabled = !fname.ends_with(".disabled");
-                        let clean_name = fname.trim_end_matches(".disabled").trim_end_matches(".jar").to_string();
-                        let pmod = ProfileModRecord {
-                            id: format!("local-mod-{}-{}", instance_id, idx),
-                            profile_id: instance_id.to_string(),
-                            provider: "local".to_string(),
-                            remote_mod_id: fname.clone(),
-                            remote_file_id: fname.clone(),
-                            name: clean_name,
-                            file_path: path.to_string_lossy().to_string(),
-                            filename: fname,
-                            staged_path: None,
-                            load_priority: idx as i32,
-                            is_enabled,
-                        };
-                        let _ = db::insert_profile_mod(&conn, &pmod);
-                        mods.push(pmod);
-                    }
-                }
-            }
+    let mods_dir = get_instance_mods_dir(instance_id);
+    if let Ok(entries) = fs::read_dir(&mods_dir) {
+        let known: std::collections::HashSet<String> = mods.iter().map(|m| m.filename.trim_end_matches(".disabled").to_string()).collect();
+        let mut names: Vec<(String, std::path::PathBuf)> = entries.flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
+            .filter(|(n, _)| n.ends_with(".jar") || n.ends_with(".jar.disabled")).collect();
+        names.sort();
+        for (idx, (fname, path)) in names.into_iter().enumerate() {
+            if known.contains(fname.trim_end_matches(".disabled")) { continue; }
+            let is_enabled = !fname.ends_with(".disabled");
+            let clean = fname.trim_end_matches(".disabled").to_string();
+            let pmod = ProfileModRecord {
+                id: format!("local-mod-{}-{}", instance_id, Uuid::new_v4().simple()),
+                profile_id: instance_id.to_string(),
+                provider: "local".to_string(),
+                remote_mod_id: clean.clone(),
+                remote_file_id: clean.clone(),
+                name: clean.trim_end_matches(".jar").to_string(),
+                file_path: path.to_string_lossy().to_string(),
+                filename: clean,
+                staged_path: None,
+                load_priority: idx as i32,
+                is_enabled,
+            };
+            let _ = db::insert_profile_mod(&conn, &pmod);
+            mods.push(pmod);
         }
+        // l'état réel du fichier prime sur la base
+        for m in mods.iter_mut() {
+            let active = mods_dir.join(&m.filename);
+            let disabled = mods_dir.join(format!("{}.disabled", m.filename));
+            if active.symlink_metadata().is_ok() { m.is_enabled = true; } else if disabled.symlink_metadata().is_ok() { m.is_enabled = false; }
+        }
+        // entrées de la base dont le fichier a disparu : on ne les affiche plus
+        mods.retain(|m| mods_dir.join(&m.filename).symlink_metadata().is_ok() || mods_dir.join(format!("{}.disabled", m.filename)).symlink_metadata().is_ok());
     }
-
+    mods.sort_by_key(|m| m.name.to_lowercase());
     Ok(mods)
 }

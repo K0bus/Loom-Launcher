@@ -71,6 +71,17 @@ struct McState {
     /// Images larges par instance (galerie du modpack d'origine).
     gallery: HashMap<String, Vec<String>>,
     gallery_tried: HashSet<String>,
+    /// Caches pour que l'affichage ne relise ni disque ni base : mods par instance, infos de modpack, métadonnées des mods.
+    mods_cache: HashMap<String, Vec<db::ProfileModRecord>>,
+    pack_info: HashMap<String, (String, String)>,
+    mod_meta: HashMap<String, HashMap<String, crate::modmeta::ModMeta>>,
+    meta_running: HashSet<String>,
+    /// Mise à jour de modpack détectée (id d'instance -> (id, nom de version)).
+    pack_updates: HashMap<String, (String, String)>,
+    update_checked: HashSet<String>,
+    /// Versions pour ne reconstruire les modèles d'UI que si les données ont changé.
+    ver: u64,
+    logs_ver: u64,
 }
 static MC: OnceLock<Mutex<McState>> = OnceLock::new();
 fn mc() -> std::sync::MutexGuard<'static, McState> { MC.get().unwrap().lock().unwrap() }
@@ -82,7 +93,8 @@ impl LaunchEvents for NativeEvents {
         {
             let mut s = mc();
             if s.launching.as_deref() == Some(e.instance_id.as_str()) { s.launching = None; }
-            s.running.entry(e.instance_id.clone()).or_insert_with(Instant::now);
+            if !s.running.contains_key(&e.instance_id) { s.running.insert(e.instance_id.clone(), Instant::now()); s.ver += 1; }
+            s.logs_ver += 1;
             let q = s.logs.entry(e.instance_id.clone()).or_default();
             q.push_back(McLogLine { time: e.timestamp, level: e.level, source: e.source, msg: e.message });
             while q.len() > 500 { q.pop_front(); }
@@ -90,14 +102,14 @@ impl LaunchEvents for NativeEvents {
         mc_refresh_soon();
     }
     fn emit_exit(&self, e: MinecraftExitEvent) {
-        let elapsed = mc().running.remove(&e.instance_id).map(|t| t.elapsed().as_secs()).unwrap_or(0);
-        if let Ok(conn) = db::open_db() {
-            if let Ok(Some(mut inst)) = db::get_minecraft_instance(&conn, &e.instance_id) {
-                inst.playtime_seconds = Some(inst.playtime_seconds.unwrap_or(0) + elapsed);
-                inst.last_played = Some(now_secs() as u64);
-                let _ = db::insert_minecraft_instance(&conn, &inst);
-            }
-        }
+        let (elapsed, previous) = {
+            let mut m = mc();
+            m.ver += 1;
+            let el = m.running.remove(&e.instance_id).map(|t| t.elapsed().as_secs()).unwrap_or(0);
+            (el, m.instances.iter().find(|i| i.id == e.instance_id).and_then(|i| i.playtime_seconds).unwrap_or(0))
+        };
+        // la base SQLite n'a pas ces colonnes : le temps de jeu vit dans instance.json
+        instance::set_instance_stats(&e.instance_id, previous + elapsed, now_secs() as u64);
         toast(format!("Minecraft fermé (code {})", e.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())), 0);
         mc_reload();
     }
@@ -105,18 +117,31 @@ impl LaunchEvents for NativeEvents {
 
 fn loader_variant(l: &str) -> i32 { match l { "fabric" => 2, "neoforge" => 1, "forge" => 3, "quilt" => 5, _ => 0 } }
 
+thread_local! { static APPLIED: std::cell::RefCell<HashMap<&'static str, u64>> = std::cell::RefCell::new(HashMap::new()); }
+/// Vrai si l'empreinte du modèle `slot` a changé depuis la dernière application (donc s'il faut le reconstruire).
+fn stale(slot: &'static str, fp: impl std::hash::Hash) -> bool {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    fp.hash(&mut h);
+    let v = h.finish();
+    APPLIED.with(|a| { let mut a = a.borrow_mut(); if a.get(slot) == Some(&v) { false } else { a.insert(slot, v); true } })
+}
+
+fn total_ram_cached() -> u64 { static R: OnceLock<u64> = OnceLock::new(); *R.get_or_init(crate::mcdata::total_ram_mb) }
+
 fn mc_inst(i: &db::MinecraftInstanceRecord, s: &McState) -> McInst {
     // jaquettes larges : galerie du pack (rotation dans l'UI), sinon l'image fixe de l'instance
     let gallery: Vec<slint::Image> = s.gallery.get(&i.id).map(|g| g.iter().filter_map(|u| crate::load_image_pub(&Some(u.clone()))).collect()).unwrap_or_default();
     let (banner, has) = match gallery.first() { Some(g) => (g.clone(), true), None => load_img(&i.banner_url.clone().or(i.cover_url.clone())) };
     let (icon, has_icon) = load_img(&i.icon);
-    let mods = mc_mods::get_installed_mods(&i.id).map(|m| m.len()).unwrap_or(0);
+    let mods = s.mods_cache.get(&i.id).map(|m| m.len()).unwrap_or(0);
     McInst {
         id: ss(i.id.clone()), name: ss(i.name.clone()), loader: ss(i.modloader.to_uppercase()), loader_variant: loader_variant(&i.modloader),
         version: ss(i.mc_version.clone()), mods: mods as i32, playtime: ss(fmt_duration(i.playtime_seconds.unwrap_or(0))),
         last_played: ss(fmt_ago(i.last_played.map(|v| v as i64))),
         state: if s.running.contains_key(&i.id) { 1 } else { 0 }, banner, has_banner: has, hue: hue_for(&i.id),
         gallery: model(gallery), icon, has_icon,
+        update: s.pack_updates.contains_key(&i.id),
     }
 }
 
@@ -144,8 +169,12 @@ fn mc_apply(a: &AppWindow) {
     let g = a.global::<Minecraft>();
     let s = mc();
     let q = g.get_inst_search().to_lowercase();
-    g.set_instances(model(s.instances.iter().filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q)).map(|i| mc_inst(i, &s)).collect()));
-    g.set_versions(model(s.versions.iter().map(|v| ss(v.clone())).collect()));
+    let img = images::version();
+    let mut running: Vec<&String> = s.running.keys().collect(); running.sort();
+    if stale("inst", (&q, s.ver, img, &running, s.instances.len())) {
+        g.set_instances(model(s.instances.iter().filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q)).map(|i| mc_inst(i, &s)).collect()));
+    }
+    if stale("versions", s.versions.len()) { g.set_versions(model(s.versions.iter().map(|v| ss(v.clone())).collect())); }
     g.set_launching(s.launching.is_some());
     g.set_packs(model(s.packs.iter().map(|p| {
         let (icon, has) = load_img(&Some(p.icon_url.clone()).filter(|u| !u.is_empty()));
@@ -165,31 +194,49 @@ fn mc_apply(a: &AppWindow) {
     if let Some(sel) = s.selected.as_ref().and_then(|id| s.instances.iter().find(|i| &i.id == id)) {
         g.set_sel(mc_inst(sel, &s));
         g.set_sel_path(ss(instance::get_instance_dir(&sel.id).to_string_lossy().to_string()));
-        let lines = s.logs.get(&sel.id).map(|q| q.iter().map(|l| McLog { time: ss(l.time.clone()), level: ss(l.level.clone()), source: ss(l.source.clone()), msg: ss(l.msg.clone()) }).collect::<Vec<_>>()).unwrap_or_default();
-        g.set_logs(model(lines));
-        match crate::minecraft::read_pack_doc(&sel.id) {
-            Some(d) => {
-                g.set_pack_is(true); g.set_pack_title(ss(d.meta.title.clone())); g.set_pack_version(ss(d.meta.version_name.clone()));
-                g.set_pack_state(s.pack_state);
-                g.set_pack_latest(ss(s.pack_latest.as_ref().map(|l| l.1.clone()).unwrap_or_default()));
+        if stale("logs", (&sel.id, s.logs_ver)) {
+            let lines = s.logs.get(&sel.id).map(|q| q.iter().map(|l| McLog { time: ss(l.time.clone()), level: ss(l.level.clone()), source: ss(l.source.clone()), msg: ss(l.msg.clone()) }).collect::<Vec<_>>()).unwrap_or_default();
+            g.set_logs(model(lines));
+        }
+        match s.pack_info.get(&sel.id) {
+            Some((title, version)) => {
+                g.set_pack_is(true); g.set_pack_title(ss(title.clone())); g.set_pack_version(ss(version.clone()));
+                g.set_pack_state(if s.pack_state == 0 && s.pack_updates.contains_key(&sel.id) { 3 } else { s.pack_state });
+                g.set_pack_latest(ss(s.pack_latest.as_ref().or(s.pack_updates.get(&sel.id)).map(|l| l.1.clone()).unwrap_or_default()));
                 g.set_pack_stage(ss(if s.pack_prog.2 > 0 { format!("{} {}/{}", s.pack_prog.0, s.pack_prog.1, s.pack_prog.2) } else { s.pack_prog.0.clone() }));
                 g.set_pack_prog(if s.pack_prog.2 > 0 { s.pack_prog.1 as f32 * 100.0 / s.pack_prog.2 as f32 } else { 0.0 });
-                match &s.pack_plan {
-                    Some(p) => {
-                        g.set_pack_plan_head(ss(plan_head(p)));
-                        g.set_pack_plan(model(plan_rows(p).into_iter().map(|(k, t)| McPlanRow { kind: k, text: ss(t) }).collect()));
+                if stale("plan", (s.pack_plan.as_ref().map(|p| (p.instance_id.clone(), p.added.len(), p.removed.len(), p.updated.len())),)) {
+                    match &s.pack_plan {
+                        Some(p) => {
+                            g.set_pack_plan_head(ss(plan_head(p)));
+                            g.set_pack_plan(model(plan_rows(p).into_iter().map(|(k, t)| McPlanRow { kind: k, text: ss(t) }).collect()));
+                        }
+                        None => { g.set_pack_plan_head(ss("")); g.set_pack_plan(model(vec![])); }
                     }
-                    None => { g.set_pack_plan_head(ss("")); g.set_pack_plan(model(vec![])); }
                 }
             }
             None => g.set_pack_is(false),
         }
-        let inst_mods = mc_mods::get_installed_mods(&sel.id).unwrap_or_default();
+        let empty_mods = Vec::new();
+        let inst_mods = s.mods_cache.get(&sel.id).unwrap_or(&empty_mods);
         let names: Vec<String> = inst_mods.iter().map(|m| m.name.to_lowercase()).collect();
-        let (limit, rmin, rmax) = crate::mcdata::ram_plan(crate::mcdata::total_ram_mb(), inst_mods.iter().filter(|m| m.is_enabled).count());
-        g.set_ram_total_mb(crate::mcdata::total_ram_mb() as i32); g.set_ram_limit_mb(limit); g.set_ram_rec_min_mb(rmin); g.set_ram_rec_max_mb(rmax);
-        g.set_ram_mods(inst_mods.iter().filter(|m| m.is_enabled).count() as i32);
-        g.set_mods(model(inst_mods.iter().map(|m| McMod { id: ss(m.id.clone()), name: ss(m.name.clone()), file: ss(m.filename.clone()), provider: ss(m.provider.to_uppercase()), enabled: m.is_enabled }).collect()));
+        let enabled = inst_mods.iter().filter(|m| m.is_enabled).count();
+        let (limit, rmin, rmax) = crate::mcdata::ram_plan(total_ram_cached(), enabled);
+        g.set_ram_total_mb(total_ram_cached() as i32); g.set_ram_limit_mb(limit); g.set_ram_rec_min_mb(rmin); g.set_ram_rec_max_mb(rmax);
+        g.set_ram_mods(enabled as i32);
+        if stale("mods", (&sel.id, s.ver, img)) {
+            let meta = s.mod_meta.get(&sel.id);
+            g.set_mods(model(inst_mods.iter().map(|m| {
+                let md = meta.and_then(|mm| mm.get(&crate::modmeta::key(&m.filename))).filter(|x| !x.source.is_empty());
+                let (icon, has_icon) = load_img(&md.map(|x| x.icon_url.clone()).filter(|u| !u.is_empty()));
+                McMod {
+                    id: ss(m.id.clone()), name: ss(md.map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| m.name.clone())), file: ss(m.filename.clone()),
+                    provider: ss(md.map(|x| x.source.to_uppercase()).unwrap_or_else(|| if m.provider == "local" { "LOCAL".into() } else { m.provider.to_uppercase() })),
+                    enabled: m.is_enabled, icon, has_icon, summary: ss(md.map(|x| x.summary.clone()).unwrap_or_default()), url: ss(md.map(|x| x.url.clone()).unwrap_or_default()),
+                    author: ss(md.map(|x| x.author.clone()).unwrap_or_default()),
+                }
+            }).collect()));
+        }
         g.set_servers(model(s.servers.iter().map(|(sv, p)| McServer {
             name: ss(sv.name.clone()), ip: ss(sv.ip.clone()), online: p.as_ref().map(|p| p.online).unwrap_or(false), checked: p.is_some(),
             ping: ss(p.as_ref().filter(|p| p.online).map(|p| format!("{} ms", p.ping_ms)).unwrap_or_default()),
@@ -215,31 +262,98 @@ fn mc_refresh_soon() { crate::request_refresh(); }
 
 pub fn mc_reload() {
     ctx().rt.spawn(async {
-        let list = tokio::task::spawn_blocking(|| instance::get_instances().unwrap_or_default()).await.unwrap_or_default();
-        // galeries des modpacks installés (modpack.json) ; celles qui manquent (anciennes installations) sont récupérées une fois
-        let mut gal: HashMap<String, Vec<String>> = HashMap::new();
-        let mut missing: Vec<(String, String, String)> = Vec::new();
-        for i in &list {
-            if let Some(d) = minecraft::read_pack_doc(&i.id) {
-                if d.meta.gallery.is_empty() { missing.push((i.id.clone(), d.meta.source.clone(), d.meta.project_id.clone())); } else { gal.insert(i.id.clone(), d.meta.gallery); }
+        // tout ce qui touche au disque / à la base se fait ici, hors du thread d'interface
+        let (list, mods, infos, gal, missing) = tokio::task::spawn_blocking(|| {
+            let list = instance::get_instances().unwrap_or_default();
+            let mut mods = HashMap::new();
+            let mut infos = HashMap::new();
+            let mut gal: HashMap<String, Vec<String>> = HashMap::new();
+            let mut missing: Vec<(String, String, String)> = Vec::new();
+            for i in &list {
+                mods.insert(i.id.clone(), mc_mods::get_installed_mods(&i.id).unwrap_or_default());
+                if let Some(d) = minecraft::read_pack_doc(&i.id) {
+                    infos.insert(i.id.clone(), (d.meta.title.clone(), d.meta.version_name.clone()));
+                    if d.meta.gallery.is_empty() { missing.push((i.id.clone(), d.meta.source.clone(), d.meta.project_id.clone())); } else { gal.insert(i.id.clone(), d.meta.gallery); }
+                }
             }
-        }
+            (list, mods, infos, gal, missing)
+        }).await.unwrap_or_default();
         download(list.iter().flat_map(|i| [i.banner_url.clone(), i.cover_url.clone(), i.icon.clone()]).flatten().chain(gal.values().flatten().cloned()).collect());
-        {
+        let selected = {
             let mut m = mc();
             m.instances = list;
+            m.mods_cache = mods;
+            m.pack_info = infos;
             m.gallery = gal;
-        }
+            m.ver += 1;
+            m.selected.clone()
+        };
         mc_refresh_soon();
+        if let Some(id) = selected { mc_resolve_meta(id); }
+        // mises à jour de modpack : une vérification par instance et par session
+        let to_check: Vec<String> = { let mut m = mc(); let ids: Vec<String> = m.pack_info.keys().cloned().collect(); ids.into_iter().filter(|i| m.update_checked.insert(i.clone())).collect() };
+        for id in to_check {
+            if let Ok(Some(l)) = crate::mcdata::check_pack_update(&id).await { { let mut m = mc(); m.pack_updates.insert(id, l); m.ver += 1; } mc_refresh_soon(); }
+        }
         for (id, source, project) in missing {
             if !mc().gallery_tried.insert(id.clone()) || project.is_empty() { continue; }
             let g = crate::mcdata::fetch_pack_gallery(&ctx().client, &source, &project).await;
             if g.is_empty() { continue; }
             download(g.clone());
             minecraft::set_pack_gallery(&id, g.clone());
-            mc().gallery.insert(id, g);
+            { let mut m = mc(); m.gallery.insert(id, g); m.ver += 1; }
             mc_refresh_soon();
         }
+    });
+}
+
+/// Recalcule la liste des mods d'une instance (hors thread UI) puis relance la résolution des métadonnées.
+fn mc_mods_refresh(id: String) {
+    ctx().rt.spawn(async move {
+        let i2 = id.clone();
+        let list = tokio::task::spawn_blocking(move || mc_mods::get_installed_mods(&i2).unwrap_or_default()).await.unwrap_or_default();
+        { let mut m = mc(); m.mods_cache.insert(id.clone(), list); m.ver += 1; }
+        mc_refresh_soon();
+        mc_resolve_meta(id);
+    });
+}
+
+/// Charge le cache de métadonnées de l'instance puis résout ce qui manque (CurseForge par id, Modrinth par hash).
+fn mc_resolve_meta(id: String) {
+    if !mc().meta_running.insert(id.clone()) { return; }
+    ctx().rt.spawn(async move {
+        let i2 = id.clone();
+        let cache = tokio::task::spawn_blocking(move || crate::modmeta::load(&i2)).await.unwrap_or_default();
+        let icons = |c: &HashMap<String, crate::modmeta::ModMeta>| c.values().map(|m| m.icon_url.clone()).filter(|u| !u.is_empty()).collect::<Vec<_>>();
+        let probes: Vec<crate::modmeta::Probe> = mc().mods_cache.get(&id).map(|v| v.iter()
+            .filter(|m| !cache.contains_key(&crate::modmeta::key(&m.filename)))
+            .map(|m| crate::modmeta::Probe { filename: m.filename.clone(), provider: m.provider.clone(), remote_id: m.remote_mod_id.clone() }).collect()).unwrap_or_default();
+        { let mut m = mc(); m.mod_meta.insert(id.clone(), cache.clone()); m.ver += 1; }
+        mc_refresh_soon();
+        // icônes déjà connues : téléchargées en arrière-plan
+        for u in icons(&cache) { if images::cached(&u).is_none() { let _ = images::fetch(&ctx().client, &u).await; } }
+        mc_refresh_soon();
+        if !probes.is_empty() {
+            let found = crate::modmeta::resolve(&ctx().client, &id, probes).await;
+            if !found.is_empty() {
+                let mut all = cache;
+                all.extend(found);
+                let (i3, a2) = (id.clone(), all.clone());
+                let _ = tokio::task::spawn_blocking(move || crate::modmeta::save(&i3, &a2)).await;
+                { let mut m = mc(); m.mod_meta.insert(id.clone(), all.clone()); m.ver += 1; }
+                mc_refresh_soon();
+                let urls = icons(&all);
+                let mut set = tokio::task::JoinSet::new();
+                let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+                for u in urls.into_iter().filter(|u| images::cached(u).is_none()) {
+                    let sem = sem.clone();
+                    set.spawn(async move { let _g = sem.acquire_owned().await.ok(); images::fetch(&ctx().client, &u).await });
+                }
+                while set.join_next().await.is_some() {}
+                mc_refresh_soon();
+            }
+        }
+        mc().meta_running.remove(&id);
     });
 }
 
@@ -399,8 +513,8 @@ fn wire_mc_extra(app: &AppWindow) {
             let r = crate::mcdata::check_pack_update(&id).await;
             let mut m = mc();
             match r {
-                Ok(Some(l)) => { m.pack_state = 3; m.pack_latest = Some(l); }
-                Ok(None) => { m.pack_state = 2; m.pack_latest = None; }
+                Ok(Some(l)) => { m.pack_state = 3; m.pack_updates.insert(id.clone(), l.clone()); m.pack_latest = Some(l); m.ver += 1; }
+                Ok(None) => { m.pack_state = 2; m.pack_latest = None; m.pack_updates.remove(&id); m.ver += 1; }
                 Err(e) => { m.pack_state = 0; drop(m); toast(format!("Vérification impossible : {e}"), 2); mc_refresh_soon(); return; }
             }
             drop(m);
@@ -429,7 +543,7 @@ fn wire_mc_extra(app: &AppWindow) {
             let report = |st: &str, d: usize, t: usize| { mc().pack_prog = (st.to_string(), d, t); mc_refresh_soon(); };
             match crate::minecraft::apply_update(&ctx().client, &plan, &report).await {
                 Ok(missing) => {
-                    { let mut m = mc(); m.pack_plan = None; m.pack_latest = None; m.pack_state = 2; }
+                    { let mut m = mc(); m.pack_updates.remove(&plan.instance_id); m.pack_plan = None; m.pack_latest = None; m.pack_state = 2; m.ver += 1; }
                     if missing.is_empty() { toast("Modpack mis à jour", 1); }
                     else { toast(format!("Modpack mis à jour, mais {} mod(s) n'ont pas pu être téléchargés (anciennes versions conservées) : {}", missing.len(), missing.iter().take(3).cloned().collect::<Vec<_>>().join(", ")), 2); }
                     mc_reload();
@@ -482,13 +596,14 @@ fn wire_mc(app: &AppWindow) {
         }
         mc_refresh_soon();
         mc_load_instance_data(false);
+        mc_resolve_meta(id.to_string());
     });
     let w = app.as_weak();
     g.on_back_hub(move || { if let Some(a) = w.upgrade() { a.global::<Modding>().set_screen(1); } });
     g.on_launch(|id| mc_launch(id.to_string()));
     g.on_stop(|id| mc_stop(id.to_string()));
     g.on_login_ms(|| { crate::pages::start_microsoft_login_pub(); });
-    g.on_clear_logs(|| { let sel = mc().selected.clone(); if let Some(id) = sel { mc().logs.remove(&id); } mc_refresh_soon(); });
+    g.on_clear_logs(|| { let sel = mc().selected.clone(); if let Some(id) = sel { let mut m = mc(); m.logs.remove(&id); m.logs_ver += 1; } mc_refresh_soon(); });
     g.on_open_folder(|| {
         let sel = mc().selected.clone();
         if let Some(id) = sel { let _ = open::that_detached(instance::get_instance_dir(&id)); }
@@ -522,17 +637,18 @@ fn wire_mc(app: &AppWindow) {
             });
         });
     });
+    g.on_open_url(|u| { if let Err(e) = crate::open_url_in_default_browser(&u) { toast(e, 2); } });
     g.on_toggle_mod(|id| {
         let sel = mc().selected.clone();
         if let Some(inst) = sel {
-            let cur = mc_mods::get_installed_mods(&inst).unwrap_or_default().into_iter().find(|m| m.id == id.as_str()).map(|m| m.is_enabled).unwrap_or(true);
+            let cur = mc().mods_cache.get(&inst).and_then(|v| v.iter().find(|m| m.id == id.as_str()).map(|m| m.is_enabled)).unwrap_or(true);
             if let Err(e) = mc_mods::toggle_mod(&inst, &id, !cur) { toast(e, 2); }
-            mc_refresh_soon();
+            mc_mods_refresh(inst);
         }
     });
     g.on_delete_mod(|id| {
         let sel = mc().selected.clone();
-        if let Some(inst) = sel { match mc_mods::delete_mod(&inst, &id) { Ok(_) => toast("Mod supprimé", 1), Err(e) => toast(e, 2) } mc_refresh_soon(); }
+        if let Some(inst) = sel { match mc_mods::delete_mod(&inst, &id) { Ok(_) => toast("Mod supprimé", 1), Err(e) => toast(e, 2) } mc_mods_refresh(inst); }
     });
     let w = app.as_weak();
     g.on_search(move || {

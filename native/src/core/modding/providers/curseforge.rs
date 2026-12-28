@@ -65,6 +65,15 @@ impl CurseForgeProvider {
         Ok((name, dl))
     }
 
+    /// Infos de plusieurs projets d'un coup (nom, résumé, logo, page).
+    pub async fn get_mods_info(&self, ids: &[String]) -> Result<Vec<Value>, String> {
+        let ids: Vec<i64> = ids.iter().filter_map(|i| i.parse().ok()).collect();
+        let body: Value = self.client.post(format!("{}/mods", self.base_url)).json(&serde_json::json!({ "modIds": ids }))
+            .send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?
+            .json().await.map_err(|e| e.to_string())?;
+        Ok(body["data"].as_array().cloned().unwrap_or_default())
+    }
+
     /// Captures d'écran d'un projet (jaquettes larges).
     pub async fn get_gallery(&self, project_id: &str) -> Vec<String> {
         let url = format!("{}/mods/{}", self.base_url, project_id);

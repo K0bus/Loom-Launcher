@@ -1,6 +1,10 @@
 //! Cache disque des jaquettes / bannières (Slint ne charge pas d'URL).
 use std::path::PathBuf;
 
+static VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Compteur incrémenté à chaque image ajoutée au cache (permet de savoir quand reconstruire un modèle d'UI).
+pub fn version() -> u64 { VER.load(std::sync::atomic::Ordering::Relaxed) }
+
 fn cache_dir() -> PathBuf {
     let d = dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("loom/native-images");
     let _ = std::fs::create_dir_all(&d);
@@ -35,10 +39,12 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Option<PathBuf> {
         let p = cache_dir().join(format!("{stem}.{e}"));
         std::fs::write(&p, out).ok()?;
         let _ = std::fs::remove_file(cache_dir().join(format!("{stem}.webp")));
+        VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return Some(p);
     }
     let p = cache_dir().join(format!("{stem}.{ext}"));
     std::fs::write(&p, &bytes).ok()?;
+    VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Some(p)
 }
 

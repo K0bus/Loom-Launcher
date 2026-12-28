@@ -176,6 +176,15 @@ pub fn set_instance_art(id: &str, icon: &str) {
     if let Ok(json) = serde_json::to_string_pretty(&v) { let _ = fs::write(cfg, json); }
 }
 
+/// Temps de jeu cumulé et dernière partie, dans `instance.json` (la base SQLite n'a pas ces colonnes).
+pub fn set_instance_stats(id: &str, playtime_seconds: u64, last_played: u64) {
+    let cfg = get_instance_dir(id).join("instance.json");
+    let mut v: serde_json::Value = fs::read_to_string(&cfg).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
+    v["playtime_seconds"] = playtime_seconds.into();
+    v["last_played"] = last_played.into();
+    if let Ok(json) = serde_json::to_string_pretty(&v) { let _ = fs::write(cfg, json); }
+}
+
 /// Icône d'un modpack d'origine (`modpack.json`), pour les instances dont le `instance.json` n'a pas d'image.
 fn pack_icon(id: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(get_instance_dir(id).join("modpack.json")).ok()?).ok()?;
