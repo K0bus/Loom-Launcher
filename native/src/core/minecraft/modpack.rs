@@ -16,13 +16,18 @@ use super::manifest::verify_sha1;
 
 pub struct ModpackInstaller;
 
+/// Callback de progression : (étape, terminés, total).
+pub type PackProgress<'a> = &'a (dyn Fn(&str, usize, usize) + Send + Sync);
+
 impl ModpackInstaller {
     /// Installs a Modrinth modpack (`.mrpack`) from a local file archive or downloaded file
     pub async fn install_mrpack(
         client: &Client,
         archive_path: &Path,
         custom_name: Option<&str>,
+        progress: PackProgress<'_>,
     ) -> Result<String, String> {
+        progress("Lecture du pack", 0, 0);
         let file = File::open(archive_path)
             .map_err(|e| format!("Failed to open .mrpack file: {}", e))?;
         let mut archive = ZipArchive::new(file)
@@ -97,69 +102,66 @@ impl ModpackInstaller {
         };
         db::insert_profile(&conn, &profile_record).map_err(|e| e.to_string())?;
 
-        if let Some(files) = index_json["files"].as_array() {
-            for (idx, f) in files.iter().enumerate() {
-                let path_str = f["path"].as_str().unwrap_or("");
-                let sha1_str = f["hashes"]["sha1"].as_str().unwrap_or("");
-                let download_urls = f["downloads"].as_array();
+        let files: Vec<Value> = index_json["files"].as_array().cloned().unwrap_or_default();
+        let total = files.len();
+        progress("Téléchargement des mods", 0, total);
 
-                let filename = Path::new(path_str)
-                    .file_name()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| format!("mod_{}.jar", idx));
-
-                let cache_target = cache_dir.join(&filename);
-
-                // Download to cache if not already present with matching sha1
-                let mut downloaded = false;
-                if cache_target.exists() {
-                    if let Ok(b) = fs::read(&cache_target) {
-                        if verify_sha1(&b, sha1_str) {
-                            downloaded = true;
-                        }
-                    }
-                }
-
-                if !downloaded {
-                    if let Some(urls) = download_urls {
-                        for u in urls {
-                            if let Some(url_str) = u.as_str() {
-                                if let Ok(resp) = client.get(url_str).send().await {
-                                    if resp.status().is_success() {
-                                        if let Ok(b) = resp.bytes().await {
-                                            if verify_sha1(&b, sha1_str) {
-                                                let _ = fs::write(&cache_target, &b);
-                                                break;
-                                            }
-                                        }
-                                    }
+        // Téléchargements en parallèle (8 à la fois), avec 2 tentatives par URL.
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, f) in files.iter().enumerate() {
+            let path_str = f["path"].as_str().unwrap_or("").to_string();
+            let sha1_str = f["hashes"]["sha1"].as_str().unwrap_or("").to_string();
+            let urls: Vec<String> = f["downloads"].as_array().map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect()).unwrap_or_default();
+            let filename = Path::new(&path_str).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| format!("mod_{}.jar", idx));
+            let cache_target = cache_dir.join(&filename);
+            let (client, sem) = (client.clone(), sem.clone());
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                let mut ok = cache_target.exists() && fs::read(&cache_target).map(|b| verify_sha1(&b, &sha1_str)).unwrap_or(false);
+                'urls: for url in urls.iter().filter(|_| !ok) {
+                    for _ in 0..2 {
+                        if let Ok(resp) = client.get(url).timeout(std::time::Duration::from_secs(120)).send().await {
+                            if resp.status().is_success() {
+                                if let Ok(b) = resp.bytes().await {
+                                    if verify_sha1(&b, &sha1_str) { let _ = fs::write(&cache_target, &b); ok = true; break 'urls; }
                                 }
                             }
                         }
                     }
                 }
+                (idx, path_str, sha1_str, filename, cache_target, ok)
+            });
+        }
 
-                // If downloaded into cache, create symlink in instance directory
-                if cache_target.exists() {
-                    let instance_mod_target = instance_dir.join(path_str);
-                    let _ = create_atomic_symlink(&cache_target, &instance_mod_target);
-
-                    let mod_record = ProfileModRecord {
-                        id: format!("pmod-{}", Uuid::new_v4().simple()),
-                        profile_id: instance_id.clone(),
-                        provider: "modrinth".to_string(),
-                        remote_mod_id: filename.clone(),
-                        remote_file_id: sha1_str.to_string(),
-                        name: filename.clone(),
-                        file_path: filename.clone(),
-                        filename: filename.clone(),
-                        staged_path: None,
-                        load_priority: idx as i32,
-                        is_enabled: true,
-                    };
-                    let _ = db::insert_profile_mod(&conn, &mod_record);
-                }
-            }
+        let mut done = 0usize;
+        let mut failed = 0usize;
+        while let Some(res) = set.join_next().await {
+            done += 1;
+            progress("Téléchargement des mods", done, total);
+            let Ok((idx, path_str, sha1_str, filename, cache_target, ok)) = res else { failed += 1; continue };
+            if !ok || !cache_target.exists() { failed += 1; continue; }
+            let _ = create_atomic_symlink(&cache_target, &instance_dir.join(&path_str));
+            let mod_record = ProfileModRecord {
+                id: format!("pmod-{}", Uuid::new_v4().simple()),
+                profile_id: instance_id.clone(),
+                provider: "modrinth".to_string(),
+                remote_mod_id: filename.clone(),
+                remote_file_id: sha1_str,
+                name: filename.clone(),
+                file_path: filename.clone(),
+                filename,
+                staged_path: None,
+                load_priority: idx as i32,
+                is_enabled: true,
+            };
+            let _ = db::insert_profile_mod(&conn, &mod_record);
+        }
+        if total > 0 && failed == total {
+            return Err(format!("Aucun des {total} mods n'a pu être téléchargé"));
+        }
+        if failed > 0 {
+            progress(&format!("Terminé ({failed} mod(s) ignoré(s))"), total, total);
         }
 
         Ok(instance_id)
@@ -169,7 +171,9 @@ impl ModpackInstaller {
     pub async fn install_curseforge_pack(
         archive_path: &Path,
         custom_name: Option<&str>,
+        progress: PackProgress<'_>,
     ) -> Result<String, String> {
+        progress("Lecture du pack", 0, 0);
         let file = File::open(archive_path)
             .map_err(|e| format!("Failed to open CurseForge archive: {}", e))?;
         let mut archive = ZipArchive::new(file)
@@ -250,7 +254,10 @@ impl ModpackInstaller {
         db::insert_profile(&conn, &profile_record).map_err(|e| e.to_string())?;
 
         if let Some(files) = manifest_json["files"].as_array() {
+            let total = files.len();
+            progress("Téléchargement des mods", 0, total);
             for (idx, f) in files.iter().enumerate() {
+                progress("Téléchargement des mods", idx, total);
                 let project_id = f["projectID"].as_i64().unwrap_or(0).to_string();
                 let file_id = f["fileID"].as_i64().unwrap_or(0).to_string();
 

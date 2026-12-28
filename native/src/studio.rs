@@ -62,6 +62,7 @@ struct McState {
     saves: Vec<crate::mcdata::SaveInfo>,
     packs: Vec<crate::mcdata::Modpack>,
     packs_installing: HashSet<String>,
+    packs_progress: HashMap<String, (String, usize, usize)>,
 }
 static MC: OnceLock<Mutex<McState>> = OnceLock::new();
 fn mc() -> std::sync::MutexGuard<'static, McState> { MC.get().unwrap().lock().unwrap() }
@@ -118,8 +119,11 @@ fn mc_apply(a: &AppWindow) {
         let (icon, has) = load_img(&Some(p.icon_url.clone()).filter(|u| !u.is_empty()));
         McPack { title: ss(p.title.clone()), author: ss(p.author.clone()), downloads: ss(compact(p.downloads)), summary: ss(p.summary.clone()), loader: ss(p.loader.to_uppercase()),
             loader_variant: loader_variant(&p.loader), mc_version: ss(p.mc_version.clone()), source: ss(p.source.to_uppercase()), icon, has_icon: has,
-            installing: s.packs_installing.contains(&format!("{}:{}", p.source, p.id)) }
+            installing: s.packs_installing.contains(&format!("{}:{}", p.source, p.id)),
+            stage: ss(s.packs_progress.get(&format!("{}:{}", p.source, p.id)).map(|(st, d, t)| if *t > 0 { format!("{st} {d}/{t}") } else { st.clone() }).unwrap_or_default()),
+            progress: s.packs_progress.get(&format!("{}:{}", p.source, p.id)).map(|(_, d, t)| if *t > 0 { *d as f32 * 100.0 / *t as f32 } else { 0.0 }).unwrap_or(0.0) }
     }).collect()));
+    a.set_downloads_active(s.packs_installing.len() as i32);
     let m = a.global::<Modding>();
     m.set_mc_instances(s.instances.len() as i32);
     let total: u64 = s.instances.iter().map(|i| i.playtime_seconds.unwrap_or(0)).sum();
@@ -321,11 +325,17 @@ fn wire_mc_extra(app: &AppWindow) {
         mc_refresh_soon();
         toast(format!("Installation du modpack « {} » (téléchargement de tous les mods, cela peut être long)…", pack.title), 0);
         ctx().rt.spawn(async move {
-            match crate::mcdata::install_modpack(&ctx().client, &pack).await {
+            let pkey = key.clone();
+            let report = move |stage: &str, done: usize, total: usize| {
+                mc().packs_progress.insert(pkey.clone(), (stage.to_string(), done, total));
+                mc_refresh_soon();
+            };
+            match crate::mcdata::install_modpack(&ctx().client, &pack, &report).await {
                 Ok(_) => { toast(format!("Modpack « {} » installé", pack.title), 1); mc_reload(); }
                 Err(e) => toast(format!("Installation du modpack impossible : {e}"), 2),
             }
             mc().packs_installing.remove(&key);
+            mc().packs_progress.remove(&key);
             mc_refresh_soon();
         });
     });

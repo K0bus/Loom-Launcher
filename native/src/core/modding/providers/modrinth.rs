@@ -29,6 +29,8 @@ impl ModrinthProvider {
         );
         let client = reqwest::Client::builder()
             .default_headers(headers)
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -359,6 +361,8 @@ impl ModProvider for ModrinthProvider {
             .send()
             .await
             .map_err(|e| format!("Failed to download from {}: {}", url, e))?
+            .error_for_status()
+            .map_err(|e| format!("Téléchargement refusé : {}", e))?
             .bytes()
             .await
             .map_err(|e| format!("Failed to read bytes from {}: {}", url, e))?;

@@ -2,7 +2,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Ph } from "../components/ph.slint";
-import { UiBadge, UiButton, UiInput, UiModal, UiSwitch } from "../components/ui.slint";
+import { UiBadge, UiButton, UiInput, UiModal, UiSwitch, UiProgressBar } from "../components/ui.slint";
 import { UiSelect, FieldLabel, SecretInput } from "../components/form.slint";
 import { Modding } from "modding_state.slint";
 import { BackLink, TabBar, TabPill, Panel, Stat, Chip, SmallBtn, EmptyState, Hero } from "../components/studio.slint";
@@ -12,7 +12,7 @@ export struct McMod { id: string, name: string, file: string, provider: string, 
 export struct McCat { id: string, name: string, summary: string, author: string, downloads: string, provider: string, icon: image, has-icon: bool, installed: bool, installing: bool }
 export struct McServer { name: string, ip: string, online: bool, checked: bool, ping: string, motd: string, players: string, version: string }
 export struct McSave { folder: string, name: string, last-played: string, mode: string, version: string, size: string }
-export struct McPack { title: string, author: string, downloads: string, summary: string, loader: string, loader-variant: int, mc-version: string, source: string, icon: image, has-icon: bool, installing: bool }
+export struct McPack { title: string, author: string, downloads: string, summary: string, loader: string, loader-variant: int, mc-version: string, source: string, icon: image, has-icon: bool, installing: bool, stage: string, progress: float }
 export struct McLog { time: string, level: string, source: string, msg: string }
 
 export global Minecraft {
@@ -230,7 +230,11 @@ component HubScreen inherits Rectangle {
                                         horizontal-stretch: 1; alignment: center; spacing: 3px;
                                         HorizontalLayout { spacing: 8px; alignment: start; Text { text: p.title; font-size: 14px; font-weight: 700; color: Theme.zinc-100; vertical-alignment: center; } UiBadge { text: p.loader; variant: p.loader-variant; } UiBadge { text: "MC " + p.mc-version; variant: 0; } UiBadge { text: p.source; variant: p.source == "MODRINTH" ? 2 : 1; } }
                                         Text { text: p.summary; font-size: 11px; color: Theme.zinc-400; overflow: elide; }
-                                        Text { text: "par " + p.author + "   ·   ↓ " + p.downloads; font-family: Theme.font-mono; font-size: 10px; color: Theme.zinc-500; }
+                                        if !p.installing: Text { text: "par " + p.author + "   ·   ↓ " + p.downloads; font-family: Theme.font-mono; font-size: 10px; color: Theme.zinc-500; }
+                                        if p.installing: VerticalLayout { spacing: 3px;
+                                            UiProgressBar { value: p.progress; variant: 0; bar-height: 5px; }
+                                            Text { text: p.stage == "" ? "Démarrage…" : p.stage; font-family: Theme.font-mono; font-size: 10px; color: Theme.amber-400; overflow: elide; }
+                                        }
                                     }
                                     UiButton { y: 18px; variant: 0; size: 0; enabled: !p.installing; icon: Icons.download; text: p.installing ? "Installation..." : "Installer"; clicked => { Minecraft.pack-install(i); } }
                                 }

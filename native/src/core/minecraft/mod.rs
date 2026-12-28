@@ -14,5 +14,5 @@ pub use auth::{
 };
 pub use launcher::{launch_instance, MinecraftExitEvent, MinecraftLogEvent};
 pub use manifest::{get_version_metadata, VersionMetadata};
-pub use modpack::ModpackInstaller;
+pub use modpack::{ModpackInstaller, PackProgress};
 pub use runtime::ensure_java_runtime;

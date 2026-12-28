@@ -39,6 +39,7 @@ export component AppWindow inherits Window {
     in property <int> installed-count;
     in property <int> total-count;
     in property <string> running-title;
+    in property <int> downloads-active;
     in property <int> connected-count;
     in-out property <string> search;
     in-out property <int> filter: 0;
@@ -86,6 +87,7 @@ export component AppWindow inherits Window {
                 page: root.page;
                 maximized: root.win-maximized;
                 running-title: root.running-title;
+                downloads-active: root.downloads-active;
                 connected-count: root.connected-count;
                 games-count: root.total-count;
                 search-text <=> root.search;
