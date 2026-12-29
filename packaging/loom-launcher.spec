@@ -4,7 +4,7 @@
 %global __strip /bin/true
 
 Name:           loom-launcher
-Version:        0.1.2
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Universal gaming launcher (Steam, Battle.net, Minecraft, modding)
 License:        GPL-3.0-only

@@ -427,7 +427,7 @@ pub async fn plan_update(instance_id: &str, archive: &Path, new_meta: PackMeta) 
     let mc_change = (inst.mc_version != parsed.mc_version).then(|| (inst.mc_version.clone(), parsed.mc_version.clone()));
     let cur_loader = format!("{} {}", inst.modloader, inst.loader_version.clone().unwrap_or_default()).trim().to_string();
     let new_loader = format!("{} {}", parsed.modloader, parsed.loader_version.clone().unwrap_or_default()).trim().to_string();
-    let loader_change = (cur_loader != new_loader).then(|| (cur_loader, new_loader));
+    let loader_change = (cur_loader != new_loader).then_some((cur_loader, new_loader));
     let (new_overrides, kept_overrides) = count_overrides(archive, &parsed.override_dirs, &MinecraftAdapter::get_instance_dir(instance_id));
 
     Ok(UpdatePlan {
