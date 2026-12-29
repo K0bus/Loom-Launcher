@@ -29,7 +29,7 @@ pub fn save(instance_id: &str, m: &HashMap<String, ModMeta>) {
     if let Ok(s) = serde_json::to_string(m) { let _ = std::fs::write(path(instance_id), s); }
 }
 
-pub struct Probe { pub filename: String, pub provider: String, pub remote_id: String }
+pub struct Probe { pub filename: String, pub provider: String, pub remote_id: String, pub kind: crate::content::Kind }
 
 fn sha1_file(p: &std::path::Path) -> Option<String> {
     use sha1::{Digest, Sha1};
@@ -64,17 +64,17 @@ pub async fn resolve(client: &reqwest::Client, instance_id: &str, probes: Vec<Pr
             }
         }
         for p in &cf {
-            match by_id.get(&p.remote_id) { Some(m) => { out.insert(key(&p.filename), m.clone()); } None if ok => rest.push(p), None => {} }
+            match by_id.get(&p.remote_id) { Some(m) => { out.insert(crate::content::meta_key(p.kind, &p.filename), m.clone()); } None if ok => rest.push(p), None => {} }
         }
     }
     rest.extend(probes.iter().filter(|p| !(p.provider == "curseforge" && p.remote_id.parse::<u64>().is_ok())));
 
     // 2. Modrinth : hash SHA-1 du fichier
     if !rest.is_empty() {
-        let dir = crate::minecraft::instance::get_instance_mods_dir(instance_id);
         let files: Vec<(String, std::path::PathBuf)> = rest.iter().map(|p| {
+            let dir = crate::content::content_dir(instance_id, p.kind);
             let a = dir.join(&p.filename);
-            (key(&p.filename), if a.exists() { a } else { dir.join(format!("{}.disabled", key(&p.filename))) })
+            (crate::content::meta_key(p.kind, &p.filename), if a.exists() { a } else { dir.join(format!("{}.disabled", key(&p.filename))) })
         }).collect();
         let hashed: Vec<(String, Option<String>)> = tokio::task::spawn_blocking(move || files.into_iter().map(|(k, p)| (k, sha1_file(&p))).collect()).await.unwrap_or_default();
         let hashes: Vec<String> = hashed.iter().filter_map(|(_, h)| h.clone()).collect();
@@ -126,7 +126,7 @@ mod tests {
         let id = "inst-571a6fe2c51d";
         let mods = crate::minecraft::mods::get_installed_mods(id).unwrap();
         println!("{} mods", mods.len());
-        let probes: Vec<Probe> = mods.iter().take(12).map(|m| Probe { filename: m.filename.clone(), provider: m.provider.clone(), remote_id: m.remote_mod_id.clone() }).collect();
+        let probes: Vec<Probe> = mods.iter().take(12).map(|m| Probe { filename: m.filename.clone(), provider: m.provider.clone(), remote_id: m.remote_mod_id.clone(), kind: crate::content::Kind::Mod }).collect();
         let r = resolve(&client, id, probes).await;
         for (k, v) in &r { println!("{k} -> {} [{}] {} icon={}", v.name, v.source, v.url, !v.icon_url.is_empty()); }
         assert!(!r.is_empty());

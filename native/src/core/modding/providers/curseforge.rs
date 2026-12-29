@@ -65,6 +65,20 @@ impl CurseForgeProvider {
         Ok((name, dl))
     }
 
+    /// Dernier fichier d'un projet pour une version de Minecraft (nom, URL). CDN public si l'API ne donne pas d'URL.
+    pub async fn latest_file(&self, project_id: &str, game_version: Option<&str>) -> Result<(String, String), String> {
+        let mut req = self.client.get(format!("{}/mods/{}/files", self.base_url, project_id)).query(&[("pageSize", "10")]);
+        if let Some(v) = game_version.filter(|v| !v.is_empty()) { req = req.query(&[("gameVersion", v)]); }
+        let body: Value = req.send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+        let f = body["data"].as_array().and_then(|a| a.first()).ok_or("Aucun fichier compatible avec cette version de Minecraft")?;
+        let name = f["fileName"].as_str().ok_or("fileName absent")?.to_string();
+        let url = match f["downloadUrl"].as_str().filter(|u| !u.is_empty()) {
+            Some(u) => u.to_string(),
+            None => { let id = f["id"].as_i64().unwrap_or(0); format!("https://edge.forgecdn.net/files/{}/{}/{}", id / 1000, id % 1000, name) }
+        };
+        Ok((name, url))
+    }
+
     /// Infos de plusieurs projets d'un coup (nom, résumé, logo, page).
     pub async fn get_mods_info(&self, ids: &[String]) -> Result<Vec<Value>, String> {
         let ids: Vec<i64> = ids.iter().filter_map(|i| i.parse().ok()).collect();

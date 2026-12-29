@@ -73,6 +73,10 @@ struct McState {
     gallery_tried: HashSet<String>,
     /// Caches pour que l'affichage ne relise ni disque ni base : mods par instance, infos de modpack, métadonnées des mods.
     mods_cache: HashMap<String, Vec<db::ProfileModRecord>>,
+    /// Packs de ressources / shaders par instance (noms de fichiers ou dossiers).
+    resources: HashMap<String, Vec<String>>,
+    shaders: HashMap<String, Vec<String>>,
+    catalog_kind: i32,
     pack_info: HashMap<String, (String, String)>,
     mod_meta: HashMap<String, HashMap<String, crate::modmeta::ModMeta>>,
     meta_running: HashSet<String>,
@@ -237,6 +241,22 @@ fn mc_apply(a: &AppWindow) {
                 }
             }).collect()));
         }
+        if stale("content", (&sel.id, s.ver, img)) {
+            let meta = s.mod_meta.get(&sel.id);
+            let build = |kind: crate::content::Kind, files: Option<&Vec<String>>| -> Vec<McMod> {
+                files.into_iter().flatten().map(|f| {
+                    let md = meta.and_then(|mm| mm.get(&crate::content::meta_key(kind, f))).filter(|x| !x.source.is_empty());
+                    let (icon, has_icon) = load_img(&md.map(|x| x.icon_url.clone()).filter(|u| !u.is_empty()));
+                    McMod {
+                        id: ss(f.clone()), name: ss(md.map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| f.trim_end_matches(".zip").to_string())), file: ss(f.clone()),
+                        provider: ss(md.map(|x| x.source.to_uppercase()).unwrap_or_else(|| "LOCAL".into())), enabled: true, icon, has_icon,
+                        summary: ss(md.map(|x| x.summary.clone()).unwrap_or_default()), url: ss(md.map(|x| x.url.clone()).unwrap_or_default()), author: ss(md.map(|x| x.author.clone()).unwrap_or_default()),
+                    }
+                }).collect()
+            };
+            g.set_resources(model(build(crate::content::Kind::Resource, s.resources.get(&sel.id))));
+            g.set_shaders(model(build(crate::content::Kind::Shader, s.shaders.get(&sel.id))));
+        }
         g.set_servers(model(s.servers.iter().map(|(sv, p)| McServer {
             name: ss(sv.name.clone()), ip: ss(sv.ip.clone()), online: p.as_ref().map(|p| p.online).unwrap_or(false), checked: p.is_some(),
             ping: ss(p.as_ref().filter(|p| p.online).map(|p| format!("{} ms", p.ping_ms)).unwrap_or_default()),
@@ -249,11 +269,17 @@ fn mc_apply(a: &AppWindow) {
             folder: ss(v.folder.clone()), name: ss(v.name.clone()), mode: ss(v.mode_label()), version: ss(v.version.clone()),
             last_played: ss(fmt_ago(if v.last_played_ms > 0 { Some(v.last_played_ms) } else { None })), size: ss(crate::mon::bytes_pub(v.size_bytes)),
         }).collect()));
+        let installed_content: Vec<String> = {
+            use crate::content::{meta_key, Kind};
+            let kind = Kind::from_index(s.catalog_kind);
+            let files = match kind { Kind::Resource => s.resources.get(&sel.id), Kind::Shader => s.shaders.get(&sel.id), Kind::Mod => None };
+            files.into_iter().flatten().map(|f| s.mod_meta.get(&sel.id).and_then(|m| m.get(&meta_key(kind, f))).map(|x| x.name.to_lowercase()).unwrap_or_else(|| f.to_lowercase())).collect()
+        };
         g.set_catalog(model(s.catalog.iter().map(|c| {
             let (icon, has) = load_img(&c.icon_url);
             McCat { id: ss(c.id.clone()), name: ss(c.name.clone()), summary: ss(c.summary.clone()), author: ss(c.author.clone()), downloads: ss(compact(c.downloads)),
                 provider: ss(format!("{:?}", c.provider).to_uppercase()), icon, has_icon: has,
-                installed: names.contains(&c.name.to_lowercase()), installing: s.installing.contains(&c.id) }
+                installed: names.contains(&c.name.to_lowercase()) || installed_content.iter().any(|n| *n == c.name.to_lowercase()), installing: s.installing.contains(&c.id) }
         }).collect()));
     }
 }
@@ -289,7 +315,7 @@ pub fn mc_reload() {
             m.selected.clone()
         };
         mc_refresh_soon();
-        if let Some(id) = selected { mc_resolve_meta(id); }
+        if let Some(id) = selected { mc_content_refresh(id); }
         // mises à jour de modpack : une vérification par instance et par session
         let to_check: Vec<String> = { let mut m = mc(); let ids: Vec<String> = m.pack_info.keys().cloned().collect(); ids.into_iter().filter(|i| m.update_checked.insert(i.clone())).collect() };
         for id in to_check {
@@ -318,6 +344,17 @@ fn mc_mods_refresh(id: String) {
     });
 }
 
+/// Relit les packs de ressources et shaders de l'instance (hors thread UI), puis résout leurs métadonnées.
+fn mc_content_refresh(id: String) {
+    ctx().rt.spawn(async move {
+        let i2 = id.clone();
+        let (res, sh) = tokio::task::spawn_blocking(move || (crate::content::list(&i2, crate::content::Kind::Resource), crate::content::list(&i2, crate::content::Kind::Shader))).await.unwrap_or_default();
+        { let mut m = mc(); m.resources.insert(id.clone(), res); m.shaders.insert(id.clone(), sh); m.ver += 1; }
+        mc_refresh_soon();
+        mc_resolve_meta(id);
+    });
+}
+
 /// Charge le cache de métadonnées de l'instance puis résout ce qui manque (CurseForge par id, Modrinth par hash).
 fn mc_resolve_meta(id: String) {
     if !mc().meta_running.insert(id.clone()) { return; }
@@ -325,9 +362,18 @@ fn mc_resolve_meta(id: String) {
         let i2 = id.clone();
         let cache = tokio::task::spawn_blocking(move || crate::modmeta::load(&i2)).await.unwrap_or_default();
         let icons = |c: &HashMap<String, crate::modmeta::ModMeta>| c.values().map(|m| m.icon_url.clone()).filter(|u| !u.is_empty()).collect::<Vec<_>>();
-        let probes: Vec<crate::modmeta::Probe> = mc().mods_cache.get(&id).map(|v| v.iter()
-            .filter(|m| !cache.contains_key(&crate::modmeta::key(&m.filename)))
-            .map(|m| crate::modmeta::Probe { filename: m.filename.clone(), provider: m.provider.clone(), remote_id: m.remote_mod_id.clone() }).collect()).unwrap_or_default();
+        let probes: Vec<crate::modmeta::Probe> = {
+            use crate::content::{meta_key, Kind};
+            let m = mc();
+            let mut v: Vec<crate::modmeta::Probe> = m.mods_cache.get(&id).map(|l| l.iter()
+                .filter(|x| !cache.contains_key(&meta_key(Kind::Mod, &x.filename)))
+                .map(|x| crate::modmeta::Probe { filename: x.filename.clone(), provider: x.provider.clone(), remote_id: x.remote_mod_id.clone(), kind: Kind::Mod }).collect()).unwrap_or_default();
+            for (kind, map) in [(Kind::Resource, &m.resources), (Kind::Shader, &m.shaders)] {
+                v.extend(map.get(&id).into_iter().flatten().filter(|f| !cache.contains_key(&meta_key(kind, f)))
+                    .map(|f| crate::modmeta::Probe { filename: f.clone(), provider: "local".into(), remote_id: String::new(), kind }));
+            }
+            v
+        };
         { let mut m = mc(); m.mod_meta.insert(id.clone(), cache.clone()); m.ver += 1; }
         mc_refresh_soon();
         // icônes déjà connues : téléchargées en arrière-plan
@@ -596,7 +642,7 @@ fn wire_mc(app: &AppWindow) {
         }
         mc_refresh_soon();
         mc_load_instance_data(false);
-        mc_resolve_meta(id.to_string());
+        mc_content_refresh(id.to_string());
     });
     let w = app.as_weak();
     g.on_back_hub(move || { if let Some(a) = w.upgrade() { a.global::<Modding>().set_screen(1); } });
@@ -655,16 +701,16 @@ fn wire_mc(app: &AppWindow) {
         let Some(a) = w.upgrade() else { return };
         let g = a.global::<Minecraft>();
         let q = g.get_cat_query().to_string();
+        let kind_idx = g.get_cat_kind();
         let prov = ["all", "modrinth", "curseforge"][g.get_cat_provider().clamp(0, 2) as usize];
         let Some(sel) = mc().selected.clone() else { return };
         let (ver, loader) = { let s = mc(); s.instances.iter().find(|i| i.id == sel).map(|i| (i.mc_version.clone(), i.modloader.clone())).unwrap_or_default() };
         g.set_cat_loading(true);
         ctx().rt.spawn(async move {
             let loader_opt = if loader == "vanilla" { None } else { Some(loader.as_str()) };
-            let r = mc_mods::search_mods(&ctx().client, &q, Some(&ver), loader_opt, Some(prov)).await;
-            let list = r.unwrap_or_default();
+            let list = crate::content::search(&ctx().client, crate::content::Kind::from_index(kind_idx), &q, &ver, loader_opt, prov).await;
             download(list.iter().filter_map(|c| c.icon_url.clone()).collect());
-            mc().catalog = list;
+            { let mut m = mc(); m.catalog = list; m.catalog_kind = kind_idx; }
             with_app(|a| a.global::<Minecraft>().set_cat_loading(false));
             mc_refresh_soon();
         });
@@ -672,15 +718,34 @@ fn wire_mc(app: &AppWindow) {
     g.on_install(|idx| {
         let Some(inst) = mc().selected.clone() else { return };
         let Some(m) = mc().catalog.get(idx as usize).cloned() else { return };
+        let (kind, ver) = { let s = mc(); (crate::content::Kind::from_index(s.catalog_kind), s.instances.iter().find(|i| i.id == inst).map(|i| i.mc_version.clone()).unwrap_or_default()) };
         mc().installing.insert(m.id.clone());
         mc_refresh_soon();
         ctx().rt.spawn(async move {
-            let prov = format!("{:?}", m.provider).to_lowercase();
-            let r = mc_mods::install_mod(&ctx().client, &inst, &prov, &m.id, &m.latest_version.clone().unwrap_or_else(|| m.id.clone()), None, "", Some(&m.name)).await;
+            let r: Result<(), String> = if kind == crate::content::Kind::Mod {
+                let prov = format!("{:?}", m.provider).to_lowercase();
+                mc_mods::install_mod(&ctx().client, &inst, &prov, &m.id, &m.latest_version.clone().unwrap_or_else(|| m.id.clone()), None, "", Some(&m.name)).await.map(|_| ())
+            } else {
+                crate::content::install(&ctx().client, &inst, kind, &m, &ver).await.map(|_| ())
+            };
             mc().installing.remove(&m.id);
-            match r { Ok(_) => toast(format!("{} installé", m.name), 1), Err(e) => toast(format!("Échec : {e}"), 2) }
+            match r {
+                Ok(_) => { toast(format!("{} installé", m.name), 1); if kind == crate::content::Kind::Mod { mc_mods_refresh(inst); } else { mc_content_refresh(inst); } }
+                Err(e) => toast(format!("Échec : {e}"), 2),
+            }
             mc_refresh_soon();
         });
+    });
+    g.on_content_delete(|kind, file| {
+        let Some(inst) = mc().selected.clone() else { return };
+        match crate::content::delete(&inst, crate::content::Kind::from_index(kind), &file) { Ok(_) => toast("Supprimé", 1), Err(e) => toast(e, 2) }
+        mc_content_refresh(inst);
+    });
+    g.on_content_open_folder(|kind| {
+        let Some(inst) = mc().selected.clone() else { return };
+        let p = crate::content::content_dir(&inst, crate::content::Kind::from_index(kind));
+        let _ = std::fs::create_dir_all(&p);
+        let _ = open::that_detached(p);
     });
     let w = app.as_weak();
     g.on_save_settings(move || {

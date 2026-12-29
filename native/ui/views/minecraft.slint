@@ -113,6 +113,11 @@ export global Minecraft {
     callback stop(string);
     callback delete-instance(string);
     callback toggle-mod(string);
+    callback content-delete(int, string);
+    callback content-open-folder(int);
+    in property <[McMod]> resources;
+    in property <[McMod]> shaders;
+    in-out property <int> cat-kind: 0;
     callback open-url(string);
     in-out property <McMod> mod-detail;
     in-out property <bool> mod-detail-open;
@@ -319,6 +324,7 @@ component HubScreen inherits Rectangle {
 
 component ModRow inherits Rectangle {
     in property <McMod> m;
+    in property <int> kind: -1;   // -1 mod ; 1 pack de ressources ; 2 shader
     height: 56px;
     Rectangle { y: parent.height - 1px; height: 1px; background: #27272a66; }
     open := TouchArea { mouse-cursor: pointer; clicked => { Minecraft.mod-detail = root.m; Minecraft.mod-detail-open = true; } }
@@ -336,8 +342,8 @@ component ModRow inherits Rectangle {
             Text { text: root.m.summary != "" ? root.m.summary : root.m.file; font-family: root.m.summary != "" ? Theme.font-sans : Theme.font-mono; font-size: 10px; color: Theme.zinc-500; overflow: elide; }
         }
         UiBadge { y: 17px; text: root.m.provider; variant: root.m.provider == "MODRINTH" ? 2 : root.m.provider == "CURSEFORGE" ? 1 : 0; }
-        UiSwitch { y: 16px; checked: root.m.enabled; toggled(c) => { Minecraft.toggle-mod(root.m.id); } }
-        Rectangle { width: 30px; SmallBtn { y: 14px; glyph: Icons.x; danger: true; clicked => { Minecraft.delete-mod(root.m.id); } } }
+        if root.kind < 0: UiSwitch { y: 16px; checked: root.m.enabled; toggled(c) => { Minecraft.toggle-mod(root.m.id); } }
+        Rectangle { width: 30px; SmallBtn { y: 14px; glyph: Icons.x; danger: true; clicked => { if (root.kind < 0) { Minecraft.delete-mod(root.m.id); } else { Minecraft.content-delete(root.kind, root.m.file); } } } }
     }
 }
 
@@ -420,6 +426,8 @@ component InstanceScreen inherits Rectangle {
                     TabBar {
                         TabPill { glyph: Icons.gamepad; text: "Général"; active: Minecraft.tab == 0; clicked => { Minecraft.tab = 0; } }
                         TabPill { glyph: Icons.stack; text: "Mods"; badge: Minecraft.mods.length; active: Minecraft.tab == 1; clicked => { Minecraft.tab = 1; Minecraft.load-tab(1); } }
+                        TabPill { glyph: Icons.palette; text: "Ressources"; badge: Minecraft.resources.length; active: Minecraft.tab == 7; clicked => { Minecraft.tab = 7; } }
+                        TabPill { glyph: Icons.sparkle; text: "Shaders"; badge: Minecraft.shaders.length; active: Minecraft.tab == 8; clicked => { Minecraft.tab = 8; } }
                         TabPill { glyph: Icons.download; text: "Catalogue"; active: Minecraft.tab == 2; clicked => { Minecraft.tab = 2; Minecraft.load-tab(2); } }
                         TabPill { glyph: Icons.globe; text: "Serveurs"; badge: Minecraft.servers.length; active: Minecraft.tab == 3; clicked => { Minecraft.tab = 3; Minecraft.load-tab(3); } }
                         TabPill { glyph: Icons.folder-open; text: "Cartes"; badge: Minecraft.saves.length; active: Minecraft.tab == 4; clicked => { Minecraft.tab = 4; Minecraft.load-tab(4); } }
@@ -445,12 +453,35 @@ component InstanceScreen inherits Rectangle {
                     }
                     if Minecraft.mods.length == 0: Text { text: "Aucun mod installé. Ouvrez le catalogue pour en ajouter."; font-size: 12px; color: Theme.zinc-500; horizontal-alignment: center; height: 60px; vertical-alignment: center; }
                 }
+                if Minecraft.tab == 7 || Minecraft.tab == 8: Panel {
+                    HorizontalLayout { spacing: 8px;
+                        Text { horizontal-stretch: 1; text: Minecraft.tab == 7 ? "PACKS DE RESSOURCES" : "SHADERS"; font-family: Theme.font-mono; font-size: 12px; font-weight: 700; color: Theme.zinc-300; vertical-alignment: center; }
+                        SmallBtn { glyph: Icons.folder-open; text: "Ouvrir le dossier"; clicked => { Minecraft.content-open-folder(Minecraft.tab == 7 ? 1 : 2); } }
+                        SmallBtn { glyph: Icons.download; text: "Ajouter depuis le catalogue"; clicked => { Minecraft.cat-kind = Minecraft.tab == 7 ? 1 : 2; Minecraft.tab = 2; Minecraft.search(); } }
+                    }
+                    ListView {
+                        height: min(560px, max(60px, (Minecraft.tab == 7 ? Minecraft.resources.length : Minecraft.shaders.length) * 56px));
+                        for m in (Minecraft.tab == 7 ? Minecraft.resources : Minecraft.shaders): ModRow { m: m; kind: Minecraft.tab == 7 ? 1 : 2; }
+                    }
+                    if (Minecraft.tab == 7 ? Minecraft.resources.length : Minecraft.shaders.length) == 0: Text {
+                        text: Minecraft.tab == 7 ? "Aucun pack de ressources. Ajoutez-en depuis le catalogue." : "Aucun shader. Ajoutez-en depuis le catalogue (nécessite Iris ou OptiFine).";
+                        font-size: 12px; color: Theme.zinc-500; horizontal-alignment: center; height: 60px; vertical-alignment: center;
+                    }
+                    Text { text: "L'activation se fait dans le jeu (Options → Packs de ressources, ou Options → Shaders avec Iris/OptiFine)."; font-size: 11px; color: Theme.zinc-500; wrap: word-wrap; }
+                }
                 if Minecraft.tab == 2: VerticalLayout {
                     spacing: 14px;
                     Panel {
                         HorizontalLayout {
+                            spacing: 8px; alignment: start;
+                            Text { text: "Type :"; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-400; vertical-alignment: center; }
+                            Chip { text: "Mods"; active: Minecraft.cat-kind == 0; clicked => { Minecraft.cat-kind = 0; Minecraft.search(); } }
+                            Chip { text: "Packs de ressources"; active: Minecraft.cat-kind == 1; clicked => { Minecraft.cat-kind = 1; Minecraft.search(); } }
+                            Chip { text: "Shaders"; active: Minecraft.cat-kind == 2; clicked => { Minecraft.cat-kind = 2; Minecraft.search(); } }
+                        }
+                        HorizontalLayout {
                             spacing: 10px;
-                            UiInput { horizontal-stretch: 1; icon: Icons.search; placeholder: "Rechercher des mods (ex: Sodium, Create, JEI, Iris)..."; text <=> Minecraft.cat-query; accepted(t) => { Minecraft.search(); } }
+                            UiInput { horizontal-stretch: 1; icon: Icons.search; placeholder: Minecraft.cat-kind == 0 ? "Rechercher des mods (ex: Sodium, Create, JEI, Iris)..." : Minecraft.cat-kind == 1 ? "Rechercher un pack de ressources (ex: Faithful, Bare Bones)..." : "Rechercher un shader (ex: Complementary, BSL, Photon)..."; text <=> Minecraft.cat-query; accepted(t) => { Minecraft.search(); } }
                             UiButton { variant: 0; size: 1; text: "Rechercher"; clicked => { Minecraft.search(); } }
                         }
                         HorizontalLayout {
@@ -459,7 +490,7 @@ component InstanceScreen inherits Rectangle {
                             Chip { text: "Tous"; active: Minecraft.cat-provider == 0; clicked => { Minecraft.cat-provider = 0; Minecraft.search(); } }
                             Chip { text: "Modrinth"; active: Minecraft.cat-provider == 1; clicked => { Minecraft.cat-provider = 1; Minecraft.search(); } }
                             Chip { text: "CurseForge"; active: Minecraft.cat-provider == 2; clicked => { Minecraft.cat-provider = 2; Minecraft.search(); } }
-                            Text { text: "Cible : MC " + Minecraft.sel.version + " • " + Minecraft.sel.loader; font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-500; vertical-alignment: center; }
+                            Text { text: "Cible : MC " + Minecraft.sel.version + (Minecraft.cat-kind == 0 ? " • " + Minecraft.sel.loader : "");  font-family: Theme.font-mono; font-size: 11px; color: Theme.zinc-500; vertical-alignment: center; }
                         }
                     }
                     Panel {

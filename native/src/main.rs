@@ -19,6 +19,7 @@ mod installer;
 mod launch;
 mod launchers;
 mod library;
+mod content;
 mod mcdata;
 mod modmeta;
 mod nxm;
